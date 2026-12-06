@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# Personal data: never commit a real events or report file
+events-*.json
+wrapped-*.json
+.coding-wrapped/
