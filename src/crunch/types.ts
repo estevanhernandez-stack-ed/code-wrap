@@ -1,0 +1,28 @@
+import type { AgentId, SourceStatus, Tag } from '../types.js';
+
+export interface NamedProject { id: string; name: string; tag: Tag }
+export interface Coverage { agent: AgentId | 'git'; since: string }          // YYYY-MM-DD
+
+export interface Metrics {
+  year: number; through: string; tz: string;
+  hours: number; activeDays: number;
+  linesAdded: number; linesDeleted: number; importsExcluded: number;
+  agentLines: number; agentLinesAgents: AgentId[];
+  tokens: number; tokensByMonth: Record<string, number>; prompts: number;
+  biggestSession: { tokens: number; day: string; agent: AgentId } | null;
+  commits: number; prs: number; tags: number;
+  clock: number[][];                  // [weekday 0-6][hour 0-23] minutes
+  peakHour: number; nightShare: number; weekendShare: number;
+  busiestDay: { day: string; hours: number; commits: number; topProject: NamedProject | null } | null;
+  streak: { days: number; start: string; end: string } | null;
+  agentHours: Partial<Record<AgentId, number>>;
+  modelTokens: Record<string, number>;
+  projects: { project: NamedProject; hours: number }[];            // sorted desc
+  takeover: { project: NamedProject; month: string; share: number } | null;
+  weeklyHours: number[];
+  tagsPerActiveMonth: number;
+  usageBackfill: { tokens: number; since: string; biggestDay: { day: string; tokens: number } } | null;   // Sanduhr, Task 17
+  decisions: { count: number; picks: { at: string; title: string }[] } | null;   // Task 18
+  coverage: Coverage[];
+  sources: SourceStatus[];
+}

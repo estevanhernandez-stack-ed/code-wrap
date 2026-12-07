@@ -1,0 +1,58 @@
+import { it, expect } from 'vitest';
+import { computeMetrics } from '../src/crunch/metrics.js';
+import type { Event, EventsFile } from '../src/types.js';
+
+const A = { id: 'a', name: 'alpha', tag: 'personal' as const };
+const B = { id: 'b', name: 'beta', tag: 'personal' as const };
+const t = (agent: 'claude' | 'codex', s: string, at: string, project = A, tokens = 0, model = 'm1', prompt = false): Event =>
+  ({ kind: 'turn', agent, session: s, at, project, prompt, model, tokensIn: tokens, tokensOut: 0, key: s + at });
+const commit = (sha: string, at: string, added: number, imp = false): Event =>
+  ({ kind: 'commit', sha, at, project: A, added, deleted: 1, excludedAsImport: imp, files: 1 });
+
+const events: Event[] = [
+  // Sat 2026-03-07 22:00-23:00 claude on alpha (night + weekend), 1000 tokens
+  t('claude', 's1', '2026-03-07T22:00:00Z', A, 1000, 'm1', true), t('claude', 's1', '2026-03-07T22:30:00Z'), t('claude', 's1', '2026-03-07T22:59:00Z'),
+  // Sun 2026-03-08 10:00-10:20 codex on beta, 500 tokens
+  t('codex', 's2', '2026-03-08T10:00:00Z', B, 500, 'm2'), t('codex', 's2', '2026-03-08T10:19:00Z', B),
+  // Mon 2026-03-09 commit
+  commit('c1', '2026-03-09T12:00:00Z', 40), commit('c2', '2026-03-09T13:00:00Z', 9000, true),
+  { kind: 'edit', agent: 'claude', session: 's1', at: '2026-03-07T22:10:00Z', project: A, linesAdded: 30, linesDeleted: 0, key: 'e1' },
+  { kind: 'tag', name: 'v1', at: '2026-03-09T13:00:00Z', project: A },
+];
+const f: EventsFile = { version: 1, host: 'x', year: 2026, generatedAt: '2026-12-06T00:00:00Z', events, excluded: [],
+  sources: [{ name: 'claude:main', status: 'read', events: 4, badLines: 0, earliest: '2026-03-07T22:00:00.000Z' },
+            { name: 'codex', status: 'read', events: 2, badLines: 0, earliest: '2026-03-08T10:00:00.000Z' },
+            { name: 'git', status: 'read', events: 3, badLines: 0, earliest: '2026-03-09T12:00:00.000Z' }] };
+
+it('computes the headline numbers', () => {
+  const m = computeMetrics(f, 'UTC');
+  expect(m.hours).toBe(1.3);                     // 60 min + 20 min = 80 min = 1.33 h
+  expect(m.linesAdded).toBe(40);
+  expect(m.importsExcluded).toBe(1);
+  expect(m.agentLines).toBe(30);
+  expect(m.tokens).toBe(1500);
+  expect(m.prompts).toBe(1);
+  expect(m.commits).toBe(2);
+  expect(m.tags).toBe(1);
+  expect(m.streak).toEqual({ days: 3, start: '2026-03-07', end: '2026-03-09' });
+  expect(m.busiestDay?.day).toBe('2026-03-07');
+  expect(m.busiestDay?.topProject?.name).toBe('alpha');
+  expect(m.peakHour).toBe(22);
+  expect(m.weekendShare).toBe(1);
+  expect(m.nightShare).toBeCloseTo(60 / 80);
+  expect(m.agentHours.claude).toBe(1);
+  expect(m.modelTokens).toEqual({ m1: 1000, m2: 500 });
+  expect(m.projects.map((p) => p.project.name)).toEqual(['alpha', 'beta']);
+  expect(m.coverage).toEqual([{ agent: 'claude', since: '2026-03-07' }, { agent: 'codex', since: '2026-03-08' }, { agent: 'git', since: '2026-03-09' }]);
+});
+
+it('through is the last active day, or Dec 31 once the run is after the year', () => {
+  const during = computeMetrics(f, 'UTC');
+  expect(during.through).toBe('2026-03-09');
+  expect(during.weeklyHours.length).toBe(10);
+
+  const after = computeMetrics({ ...f, generatedAt: '2027-01-05T00:00:00Z' }, 'UTC');
+  expect(after.through).toBe('2026-12-31');
+  expect(after.weeklyHours.length).toBe(53);
+  expect(after.weeklyHours.slice(10).every((h) => h === 0)).toBe(true);
+});
