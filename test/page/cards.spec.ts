@@ -22,6 +22,11 @@ test('every card renders and matches its snapshot (dark)', async ({ page }) => {
     const id = await card.getAttribute('data-card');
     await expect(page.locator('#pos')).toHaveText(`${i + 1} / ${count}`);
     await expect(card.locator('.sig')).toContainText(`${String(i + 1).padStart(2, '0')} / ${String(count).padStart(2, '0')}`);
+    if (id === 'share') {
+      await expect(card.locator('.sources')).toContainText('Claude Code since Jan 2');
+      await expect(card.locator('.sources')).not.toContainText('claude:');
+      await expect(card.locator('.sources')).not.toContainText('2026-');
+    }
     await expect(card).toHaveScreenshot(shot(i, id!), { maxDiffPixelRatio: 0.01 });
     if (i < count - 1) await page.click('#next');
   }
@@ -86,7 +91,7 @@ test('first visit asks dark or light; the pick sticks across a reload', async ({
   await expect(pre).toBeHidden();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
-  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  await page.getByRole('button', { name: 'Theme: switch to dark mode' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await page.evaluate((k) => localStorage.getItem(k), KEY)).toBe('dark');
 });

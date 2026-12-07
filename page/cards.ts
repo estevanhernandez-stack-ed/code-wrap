@@ -243,13 +243,31 @@ const BODY: Record<Card['id'], Body> = {
     ${d.topAgent ? `<p class="lede">Mostly with <b>${esc(AGENT[d.topAgent] ?? d.topAgent)}</b>.</p>` : ''}`,
 };
 
+const DOT = ' · ';
+
+// Friendly names for reader ids; a Claude Code source is "claude:<dir label>", one per config folder.
+const SOURCE: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini',
+  git: 'git', sanduhr: 'Sanduhr vault', decisions: 'decision log' };
+const STATUS: Record<string, string> = { 'not-found': 'not found', failed: 'could not be read', excluded: 'excluded' };
+const sourceName = (id: string) => SOURCE[id.split(':')[0]] ?? id;
+const fmtSince = (d: string) => new Date(d.slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+/** "Claude Code since Jan 2, Codex since Mar 1, git since Jan 2", dot-separated. Several folders of one agent merge into one item. */
 export function sourcesLine(r: Pick<WrappedReport, 'sources'>): string {
-  return r.sources.map((s) => `${s.name}${s.status === 'read' ? (s.since ? ` since ${s.since}` : '') : `: ${s.status}`}`).join(' · ');
+  const by = new Map<string, { read: boolean; since?: string; status: string }>();
+  for (const s of r.sources) {
+    const name = sourceName(s.name);
+    const cur = by.get(name);
+    const read = s.status === 'read';
+    if (!cur) { by.set(name, { read, since: read ? s.since : undefined, status: s.status }); continue; }
+    if (read && (!cur.read || (s.since && (!cur.since || s.since < cur.since)))) by.set(name, { read, since: s.since ?? cur.since, status: s.status });
+  }
+  return [...by].map(([name, v]) => v.read ? (v.since ? `${name} since ${fmtSince(v.since)}` : name) : `${name}: ${STATUS[v.status] ?? v.status}`).join(DOT);
 }
 
-// A dot-separated list where each item stays on one line: a wrap lands between items, never inside a date.
-const DOT = ' · ';
-const segments = (line: string) => line.split(DOT).map((x) => `<span class="seg">${esc(x)}</span>`).join(DOT);
+// A dot-separated list where each item stays on one line: a wrap lands between items, never inside a date,
+// and the separator leads the next item, so no line ends in a dot.
+const segments = (line: string) => line.split(DOT).map((x, i) => `<span class="seg">${i ? '· ' : ''}${esc(x)}</span>`).join(' ');
 
 /** One 1080x1920 card. pos drives the story progress bar and the NN / NT counter. */
 export function renderCard(card: Card, names: NameMap, year: number, sources?: string, pos?: CardPos): HTMLElement {

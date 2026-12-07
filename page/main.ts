@@ -20,7 +20,7 @@ export function setTheme(t: Theme) {
   root.dataset.theme = t;
   try { localStorage.setItem(THEME_KEY, t); } catch { /* private mode: the pick lasts this visit */ }
   const btn = document.getElementById('theme');
-  if (btn) btn.setAttribute('aria-label', t === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+  if (btn) btn.setAttribute('aria-label', t === 'dark' ? 'Theme: switch to light mode' : 'Theme: switch to dark mode');
 }
 
 // Scale the 1080x1920 card to the viewport; the card's own box stays full size for export.
