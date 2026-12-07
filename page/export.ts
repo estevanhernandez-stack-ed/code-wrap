@@ -29,12 +29,25 @@ export async function cardPng(card: Card, names: NameMap, r: Pick<WrappedReport,
 const pngOf = (r: WrappedReport, x: ReviewResult, i: number) =>
   cardPng(r.cards[i], x.names, r, { index: i, total: r.cards.length }, x.icons);
 
-export async function exportAll(x: ReviewResult) {
+/** Every reviewed card as NN-<cardId>.png in one zip: names already mapped, icons and the pick applied. */
+async function zipCards(x: ReviewResult): Promise<Blob> {
   const r = x.report;
   const files: Record<string, Uint8Array> = {};
   for (const [i, c] of r.cards.entries())
     files[`${two(i + 1)}-${c.id}.png`] = new Uint8Array(await (await pngOf(r, x, i)).arrayBuffer());
-  download(new Blob([zipSync(files, { level: 0 }) as BlobPart], { type: 'application/zip' }), `coding-wrapped-${r.year}-cards.zip`);
+  return new Blob([zipSync(files, { level: 0 }) as BlobPart], { type: 'application/zip' });
+}
+
+export async function exportAll(x: ReviewResult) {
+  download(await zipCards(x), `coding-wrapped-${x.report.year}-cards.zip`);
+}
+
+/** The same zip, posted to the CLI, which builds a narrated mp4 with ffmpeg. The server never re-renders a card,
+ *  so what the review screen decided is all it sees. A failure throws the server's plain-text message. */
+export async function exportNarrated(x: ReviewResult) {
+  const res = await fetch('./api/video', { method: 'POST', headers: { 'content-type': 'application/zip' }, body: await zipCards(x) });
+  if (!res.ok) throw new Error(await res.text());
+  download(await res.blob(), `coding-wrapped-${x.report.year}-narrated.mp4`);
 }
 
 export async function exportOne(x: ReviewResult, index: number) {

@@ -7,6 +7,7 @@ export interface ReviewResult {
   report: WrappedReport;          // a copy with the chosen decision applied; the player's report is untouched
   action: 'all' | 'card';
   video?: boolean;                // true: record a video of every card instead of exporting PNGs
+  narrated?: boolean;             // true: post the reviewed PNGs to the CLI's ffmpeg route for a narrated mp4
   music?: File;                   // optional soundtrack for the video, mixed into the recording only
 }
 
@@ -52,6 +53,13 @@ export function iconsFor(r: Pick<WrappedReport, 'cards' | 'projectIcons'>, revea
 export function withPick(r: WrappedReport, title: string | null): WrappedReport {
   return { ...r, cards: r.cards.map((c) => c.id !== 'decisions' ? c
     : { ...c, data: { ...c.data, picks: title === null ? [] : [{ title }] } }) };
+}
+
+let ffmpegOk = false;
+/** Ask the CLI once what it can do. The narrated button shows only when it reports ffmpeg. A failed ask means no button. */
+export async function loadCaps(): Promise<void> {
+  try { const res = await fetch('./api/caps'); ffmpegOk = res.ok && (await res.json() as { ffmpeg?: boolean }).ffmpeg === true; }
+  catch { ffmpegOk = false; }
 }
 
 export function openReview(r: WrappedReport, current = 0): Promise<ReviewResult | null> {
@@ -101,8 +109,9 @@ export function openReview(r: WrappedReport, current = 0): Promise<ReviewResult 
 
   const musicInput = document.getElementById('review-music') as HTMLInputElement;
   musicInput.value = '';
-  const result = (action: ReviewResult['action'], video = false): ReviewResult => {
+  const result = (action: ReviewResult['action'], video = false, narrated = false): ReviewResult => {
     const x: ReviewResult = { names: nameMap(r, revealed), icons: iconsFor(r, revealed), report: withPick(r, pick), action };
+    if (narrated) x.narrated = true;
     if (video) { x.video = true; const m = musicInput.files?.[0]; if (m) x.music = m; }
     return x;
   };
@@ -120,6 +129,8 @@ export function openReview(r: WrappedReport, current = 0): Promise<ReviewResult 
   const all = document.getElementById('review-export-all') as HTMLButtonElement;
   const one = document.getElementById('review-export-card') as HTMLButtonElement;
   const video = document.getElementById('review-video') as HTMLButtonElement;
+  const narrated = document.getElementById('review-narrated') as HTMLButtonElement;
+  narrated.hidden = !ffmpegOk;
   const cancel = document.getElementById('review-cancel') as HTMLButtonElement;
   one.textContent = `Export this card (${String(current + 1).padStart(2, '0')})`;
   dlg.showModal();
@@ -130,6 +141,7 @@ export function openReview(r: WrappedReport, current = 0): Promise<ReviewResult 
     all.onclick = () => { out = result('all'); dlg.close(); };
     one.onclick = () => { out = result('card'); dlg.close(); };
     video.onclick = () => { out = result('all', true); dlg.close(); };
+    narrated.onclick = () => { out = result('all', false, true); dlg.close(); };
     cancel.onclick = () => dlg.close();
   });
 }

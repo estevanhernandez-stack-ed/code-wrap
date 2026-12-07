@@ -18,6 +18,7 @@ import { iconDataUrl, insideRoot } from './icons.js';
 import { collect } from './collect.js';
 import { mergeEvents, loadEventsFiles } from './merge.js';
 import { serve } from './serve.js';
+import { videoHandler } from './video-ffmpeg.js';
 
 export type Print = (s: string) => void;
 
@@ -235,7 +236,7 @@ const openBrowser = (url: string) => {
 };
 
 async function openReport(reportPath: string, v: CliValues, print: Print): Promise<number> {
-  const s = await serve({ reportPath, pageDir: pageDir(), port: v.port ? Number(v.port) : undefined, ffmpeg: hasFfmpeg() });
+  const s = await serve({ reportPath, pageDir: pageDir(), port: v.port ? Number(v.port) : undefined, ffmpeg: hasFfmpeg(), video: videoHandler(reportPath) });
   print(`Your Wrapped is at ${s.url} (this machine only). Ctrl+C to stop.`);
   if (!v['no-browser']) openBrowser(s.url);
   await new Promise(() => {});   // serve until interrupted

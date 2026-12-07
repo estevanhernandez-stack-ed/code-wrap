@@ -35,7 +35,7 @@ Fallback, already logged: ship Este's report first, generalize after.
 
 ## Architecture
 
-Node 20+, TypeScript, one npm package. `npx coding-wrapped` runs it; nothing to install.
+Node 20+, TypeScript, one npm package, one runtime dependency: fflate only (unzips the narrated-video upload). `npx coding-wrapped` runs it; nothing to install.
 
 Three stages, each testable alone:
 

@@ -12,6 +12,7 @@ export default defineConfig({
   webServer: {
     command: 'npm run build && npx tsx src/cli.ts crunch test/fixtures/report/events-2026.json --tz UTC --out test/fixtures/report/wrapped-2026.json && node dist/cli.js open test/fixtures/report/wrapped-2026.json --port 4789 --no-browser',
     url: 'http://127.0.0.1:4789', reuseExistingServer: false, timeout: 120_000,
-    env: { HOME: home, USERPROFILE: home, LOCALAPPDATA: join(home, 'local') },
+    // Blank ElevenLabs vars: the e2e render is silent, and no key on this machine can reach a test.
+    env: { HOME: home, USERPROFILE: home, LOCALAPPDATA: join(home, 'local'), ELEVENLABS_API_KEY: '', ELEVENLABS_VOICE_ID: '' },
   },
 });

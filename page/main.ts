@@ -1,7 +1,7 @@
 import type { WrappedReport } from '../src/crunch/types.js';
 import { renderCard, sourcesLine, type NameMap } from './cards.js';
-import { openReview } from './review.js';
-import { exportAll, exportOne, download } from './export.js';
+import { openReview, loadCaps } from './review.js';
+import { exportAll, exportOne, exportNarrated, download } from './export.js';
 import { recordVideo, videoSeconds } from './video.js';
 
 export { sourcesLine };
@@ -57,7 +57,17 @@ export function startPlayer(r: WrappedReport, stage: HTMLElement) {
     const status = $('status');
     exportBtn.disabled = true;
     try {
-      if (res.video) {
+      if (res.narrated) {
+        status.textContent = 'Rendering narrated video.';
+        try { await exportNarrated(res); status.textContent = ''; }
+        catch (e) {
+          // Show the server's message only when it is one of ours; anything else gets the plain line.
+          const m = e instanceof Error ? e.message : '';
+          status.textContent = /^(narration failed: [\w .:]+|video render failed)$/.test(m) ? m : 'Video export failed.';
+          await new Promise((ok) => setTimeout(ok, 4000));
+          status.textContent = '';
+        }
+      } else if (res.video) {
         const secs = videoSeconds(res.report);
         try {
           const { blob, ext } = await recordVideo(res.report, res.names, res.music, {
@@ -118,6 +128,7 @@ async function start() {
     (window as unknown as { __report: WrappedReport }).__report = r;
     if (!r.cards?.length) { stage.innerHTML = '<p class="notice">No cards yet: the report has no data for this year.</p>'; return; }
     await preroll();
+    await loadCaps();
     startPlayer(r, stage);
   } catch {
     root.dataset.theme ||= preferred();
