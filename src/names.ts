@@ -13,9 +13,13 @@ export function readNameMap(path = namesPath()): Record<string, string> {
   } catch { return {}; }
 }
 
-/** Merge new id -> real name entries into the local map; new entries win. Stays on this machine. */
-export function writeNameMap(entries: Record<string, string>, path = namesPath()): void {
-  if (!Object.keys(entries).length) return;
+/** Merge new id -> real name entries into the local map; new entries win, `remove` ids are deleted
+ *  (projects seen as work or excluded). Stays on this machine. */
+export function writeNameMap(entries: Record<string, string>, path = namesPath(), remove: string[] = []): void {
+  const prior = readNameMap(path);
+  const drop = remove.filter((id) => id in prior);
+  if (!Object.keys(entries).length && !drop.length) return;
+  for (const id of drop) delete prior[id];
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify({ ...readNameMap(path), ...entries }, null, 2));
+  writeFileSync(path, JSON.stringify({ ...prior, ...entries }, null, 2));
 }

@@ -15,6 +15,7 @@ export class ProjectResolver {
   private roots = new Set<string>();
   private excluded = new Set<string>();
   private defaulted = new Set<string>();
+  private explicitIds = new Set<string>();
   constructor(private cfg: Config) {}
 
   private findRoot(cwd: string): string | undefined {
@@ -50,7 +51,7 @@ export class ProjectResolver {
   /** Explicit tags combine by precedence; with none, the surface default applies. */
   private tagOf(id: string, explicit: (Tag | undefined)[]): Tag {
     const set = explicit.filter((t): t is Tag => t !== undefined);
-    if (set.length) return strongest(...set);
+    if (set.length) { this.explicitIds.add(id); return strongest(...set); }
     this.defaulted.add(id);
     return this.cfg.defaultTag ?? 'personal';
   }
@@ -64,7 +65,7 @@ export class ProjectResolver {
   }
 
   /** Projects that resolved with no explicit tag and took the default. Count only, never names. */
-  defaultedCount(): number { return this.defaulted.size; }
+  defaultedCount(): number { let n = 0; for (const id of this.defaulted) if (!this.explicitIds.has(id)) n++; return n; }
   defaultedTag(): Tag { return this.cfg.defaultTag ?? 'personal'; }
   excludedIds(): string[] { return [...this.excluded]; }
   repoRoots(): string[] { return [...this.roots]; }

@@ -244,7 +244,9 @@ Work project names are replaced by "a work project" when `collect` writes the fi
 repo names never travel. Personal names are masked there too, with id-derived pseudonyms, unless
 `--keep-names` is given; the real names stay in `~/.coding-wrapped/names.json` on the machine that
 saw them. `merge` keeps a project masked if any input masked it, whatever another file carries. A
-work laptop runs `collect --work-surface` so repos nobody tagged count as work. The ids of excluded projects travel in the file as 12-hex hashes (never
+work laptop runs `collect --work-surface` so repos nobody tagged count as work.
+
+The ids of excluded projects travel in the file as 12-hex hashes (never
 names or paths), and `merge` drops those projects' events from every file. When two machines tag the
 same project differently, the strongest tag wins (excluded, then work, then personal) on every
 event. A folder that is not a repo gets an id from its folder name alone, so the same folder on two

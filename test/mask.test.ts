@@ -93,3 +93,43 @@ it('merge keeps a masked name masked when another file has the real one', async 
     expect(JSON.stringify(m)).not.toContain('secret-client');
   }
 });
+
+it('onStats fires with the count of untagged projects and their default', async () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-stats-'));
+  makeRepo(join(t, 'one-repo'), commitOf('one-repo'));
+  makeRepo(join(t, 'two-repo'), commitOf('two-repo'));
+  makeRepo(join(t, 'three-repo'), commitOf('three-repo'));
+  let got: { defaulted: number; defaultTag: string } | undefined;
+  await collect({ year: 2026, tz: 'UTC', homes: empty, extraReaders: [], namesPath: null, onStats: (s) => { got = s; },
+    cfg: cfg([t], { defaultTag: 'work', tags: { folders: {}, repos: { 'three-repo': 'personal' } } }) });
+  expect(got).toEqual({ defaulted: 2, defaultTag: 'work' });
+});
+
+it('a project tagged by one source and defaulted by another is not counted as untagged', () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-mixed-'));
+  const a = makeRepo(join(t, 'a-repo'), commitOf('a-repo'));
+  const r = new ProjectResolver(cfg([]));
+  r.resolve(a, undefined);
+  r.resolve(a, 'personal');
+  expect(r.defaultedCount()).toBe(0);
+  const r2 = new ProjectResolver(cfg([]));
+  r2.resolve(a, 'personal');
+  r2.resolve(a, undefined);
+  expect(r2.defaultedCount()).toBe(0);
+});
+
+it('a project re-tagged work is removed from names.json', async () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-retag-'));
+  makeRepo(join(t, 'late-work'), commitOf('late-work'));
+  const namesPath = join(t, 'names.json');
+  const first = await collect({ year: 2026, tz: 'UTC', homes: empty, extraReaders: [], namesPath, cfg: cfg([t]) });
+  const id = projectOf(first.events).id;
+  expect(readNameMap(namesPath)[id]).toBe('late-work');
+  await collect({ year: 2026, tz: 'UTC', homes: empty, extraReaders: [], namesPath,
+    cfg: cfg([t], { tags: { folders: {}, repos: { 'late-work': 'work' } } }) });
+  expect(readNameMap(namesPath)).toEqual({});
+  await collect({ year: 2026, tz: 'UTC', homes: empty, extraReaders: [], namesPath, cfg: cfg([t]) });
+  await collect({ year: 2026, tz: 'UTC', homes: empty, extraReaders: [], namesPath,
+    cfg: cfg([t], { tags: { folders: {}, repos: { 'late-work': 'excluded' } } }) });
+  expect(readNameMap(namesPath)).toEqual({});
+});

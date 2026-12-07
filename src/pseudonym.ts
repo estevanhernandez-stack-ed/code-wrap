@@ -22,6 +22,8 @@ const NOUNS = [
   'Aspen', 'Alder', 'Beech', 'Cypress', 'Laurel', 'Palm', 'Rowan', 'Sequoia',
 ];
 
+// FROZEN: do not edit, reorder or resize the two word lists above. Merge re-derives pseudonyms
+// from ids, so any change re-names every old events file and breaks cross-machine agreement.
 /** Same project id gives the same pseudonym on every machine. */
 export function pseudonym(id: string): string {
   const h = createHash('sha256').update(id).digest();

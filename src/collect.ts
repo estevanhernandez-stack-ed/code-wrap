@@ -49,8 +49,13 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
     const out = { ...e, project: { ...e.project, name: tag === 'work' ? WORK_NAME : pseudonym(id) } } as Event;
     return out.kind === 'tag' ? { ...out, name: maskTagName(out.name) } : out;
   });
-  if (o.namesPath) writeNameMap(real, o.namesPath);
-  const untagged = { count: projects.defaultedCount(), tag: projects.defaultedTag() };
+  if (o.namesPath) {
+    // A project seen as work or excluded this run must not linger in the map from an earlier run.
+    const drop = new Set(projects.excludedIds());
+    for (const e of events) if ('project' in e && e.project.tag === 'work') drop.add(e.project.id);
+    writeNameMap(real, o.namesPath, [...drop].filter((id) => !(id in real)));
+  }
+  o.onStats?.({ defaulted: projects.defaultedCount(), defaultTag: projects.defaultedTag() });
   return { version: 1, host: hostLabel(o.host ?? hostname()), year: o.year, generatedAt: new Date().toISOString(),
     sources: statuses, events: scrubbed, excluded: projects.excludedIds().sort() };
 }
