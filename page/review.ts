@@ -6,6 +6,8 @@ export interface ReviewResult {
   icons: ProjectIcons;            // only icons whose project name is revealed
   report: WrappedReport;          // a copy with the chosen decision applied; the player's report is untouched
   action: 'all' | 'card';
+  video?: boolean;                // true: record a video of every card instead of exporting PNGs
+  music?: File;                   // optional soundtrack for the video, mixed into the recording only
 }
 
 /** Real names the review lists. Crunch records which names are still pseudonyms (standIns); those are already
@@ -97,8 +99,13 @@ export function openReview(r: WrappedReport, current = 0): Promise<ReviewResult 
     decisions.append(legend, ...rows);
   }
 
-  const result = (action: ReviewResult['action']): ReviewResult =>
-    ({ names: nameMap(r, revealed), icons: iconsFor(r, revealed), report: withPick(r, pick), action });
+  const musicInput = document.getElementById('review-music') as HTMLInputElement;
+  musicInput.value = '';
+  const result = (action: ReviewResult['action'], video = false): ReviewResult => {
+    const x: ReviewResult = { names: nameMap(r, revealed), icons: iconsFor(r, revealed), report: withPick(r, pick), action };
+    if (video) { x.video = true; const m = musicInput.files?.[0]; if (m) x.music = m; }
+    return x;
+  };
 
   // Test hook, not a public API: the card as it would be exported with the current review choices.
   if (location.hostname === '127.0.0.1') {
@@ -112,6 +119,7 @@ export function openReview(r: WrappedReport, current = 0): Promise<ReviewResult 
 
   const all = document.getElementById('review-export-all') as HTMLButtonElement;
   const one = document.getElementById('review-export-card') as HTMLButtonElement;
+  const video = document.getElementById('review-video') as HTMLButtonElement;
   const cancel = document.getElementById('review-cancel') as HTMLButtonElement;
   one.textContent = `Export this card (${String(current + 1).padStart(2, '0')})`;
   dlg.showModal();
@@ -121,6 +129,7 @@ export function openReview(r: WrappedReport, current = 0): Promise<ReviewResult 
     dlg.onclose = () => done(out);
     all.onclick = () => { out = result('all'); dlg.close(); };
     one.onclick = () => { out = result('card'); dlg.close(); };
+    video.onclick = () => { out = result('all', true); dlg.close(); };
     cancel.onclick = () => dlg.close();
   });
 }

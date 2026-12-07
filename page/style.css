@@ -104,6 +104,9 @@ body { background: var(--page-bg, #03070f); overflow: hidden; font-family: var(-
 #review fieldset { border: 0; display: grid; gap: 8px; margin-bottom: 18px; }
 #review legend { font-family: var(--font-mono); font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--fg-3); margin-bottom: 8px; }
 #review input { accent-color: var(--cyan); width: 18px; height: 18px; flex: none; }
+#review .review-music { flex-wrap: wrap; margin-bottom: 18px; color: var(--fg-2); font-size: 14px; }
+#review input[type=file] { width: auto; height: auto; max-width: 100%; }
+#status { font-family: var(--font-mono); font-size: 13px; color: var(--fg-2); }
 .review-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .review-actions button { font: inherit; font-family: var(--font-mono); font-size: 14px; letter-spacing: .05em; text-transform: uppercase; padding: 8px 16px;
   border-radius: 999px; cursor: pointer; border: 1px solid var(--rule-strong); background: transparent; color: var(--fg-1); }

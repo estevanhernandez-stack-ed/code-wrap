@@ -1,7 +1,8 @@
 import type { WrappedReport } from '../src/crunch/types.js';
 import { renderCard, sourcesLine, type NameMap } from './cards.js';
 import { openReview } from './review.js';
-import { exportAll, exportOne } from './export.js';
+import { exportAll, exportOne, download } from './export.js';
+import { recordVideo, videoSeconds } from './video.js';
 
 export { sourcesLine };
 export let names: NameMap = (s) => s;
@@ -53,11 +54,32 @@ export function startPlayer(r: WrappedReport, stage: HTMLElement) {
     const at = i;   // the player must not drift under the dialog
     const res = await openReview(r, at);
     if (!res) return;
+    const status = $('status');
     exportBtn.disabled = true;
-    exportBtn.textContent = 'Exporting';
-    try { await (res.action === 'card' ? exportOne(res, at) : exportAll(res)); }
-    catch { exportBtn.textContent = 'Export failed'; await new Promise((ok) => setTimeout(ok, 2500)); }
-    finally { exportBtn.disabled = false; exportBtn.textContent = 'Export'; }
+    try {
+      if (res.video) {
+        const secs = videoSeconds(res.report);
+        try {
+          const { blob, ext } = await recordVideo(res.report, res.names, res.music, {
+            icons: res.icons,
+            onPath: (p) => { status.textContent = p === 'webcodecs'
+              ? `Rendering video, about ${secs} seconds.`
+              : `Recording, about ${secs} seconds. Keep this tab in front.`; },
+          });
+          download(blob, `coding-wrapped-${res.report.year}.${ext}`);
+          status.textContent = '';
+        } catch (e) {
+          status.textContent = 'Video export failed.';
+          console.error('video export', e instanceof Error ? e.name : typeof e);
+          await new Promise((ok) => setTimeout(ok, 2500));
+          status.textContent = '';
+        }
+      } else {
+        exportBtn.textContent = 'Exporting';
+        try { await (res.action === 'card' ? exportOne(res, at) : exportAll(res)); }
+        catch { exportBtn.textContent = 'Export failed'; await new Promise((ok) => setTimeout(ok, 2500)); }
+      }
+    } finally { exportBtn.disabled = false; exportBtn.textContent = 'Export'; }
   };
   addEventListener('keydown', (e) => {
     if ((document.getElementById('review') as HTMLDialogElement | null)?.open) return;   // arrows belong to the dialog
