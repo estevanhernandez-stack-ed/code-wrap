@@ -1,5 +1,7 @@
 import { it, expect } from 'vitest';
 import { join } from 'node:path';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { readClaude } from '../src/readers/claude.js';
 import { ProjectResolver } from '../src/project.js';
 import type { Event, SourceStatus } from '../src/types.js';
@@ -31,4 +33,27 @@ it('an excluded config folder yields no events and reports excluded', async () =
   for await (const e of readClaude([{ path: dir, tag: 'excluded', label: 'work' }], 2026, 'UTC', new ProjectResolver(cfg), statuses)) ev.push(e);
   expect(ev).toHaveLength(0);
   expect(statuses[0].status).toBe('excluded');
+});
+
+it('no event key or session carries a path separator or the fixture directory', async () => {
+  const ev: Event[] = [];
+  for await (const e of readClaude([{ path: dir, tag: 'personal', label: 'main' }], 2026, 'UTC', new ProjectResolver(cfg), [])) ev.push(e);
+  for (const e of ev) if (e.kind === 'turn' || e.kind === 'edit') for (const v of [e.key, e.session]) {
+    expect(v).not.toMatch(/[\\/]/);
+    expect(v).not.toContain(dir);
+  }
+});
+
+it('a line without sessionId falls back to the file basename, never the path', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cw-claude-'));
+  mkdirSync(join(root, 'projects', 'p'), { recursive: true });
+  writeFileSync(join(root, 'projects', 'p', 'abc-123.jsonl'),
+    '{"type":"user","timestamp":"2026-05-04T14:00:00Z","cwd":"/work/demo","message":{"content":"hi"}}\n');
+  const ev: Event[] = [];
+  for await (const e of readClaude([{ path: root, tag: 'personal', label: 'x' }], 2026, 'UTC', new ProjectResolver(cfg), [])) ev.push(e);
+  expect(ev).toHaveLength(1);
+  const t = ev[0];
+  if (t.kind !== 'turn') throw new Error('expected turn');
+  expect(t.session).toBe('abc-123');
+  expect(t.key).not.toContain(root);
 });

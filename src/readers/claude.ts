@@ -1,5 +1,5 @@
 import { readdirSync, statSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, basename } from 'node:path';
 import { homedir } from 'node:os';
 import type { Event, SourceStatus, Tag } from '../types.js';
 import { folderTagFor, norm, type Config } from '../config.js';
@@ -80,7 +80,7 @@ export async function* readClaude(dirs: ClaudeDir[], year: number, tz: string, p
           if (type !== 'user' && type !== 'assistant') continue;
           const at = validIso(str(d, 'timestamp'));
           if (!at || !inYear(at, year, tz)) continue;
-          const session = str(d, 'sessionId') ?? file;
+          const session = str(d, 'sessionId') ?? basename(file, '.jsonl');
           const project = projects.resolve(str(d, 'cwd'), dir.tag);
           if (project.tag === 'excluded') continue;
           const msg = obj(d, 'message');

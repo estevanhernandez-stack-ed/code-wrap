@@ -1,5 +1,5 @@
 import { readdirSync, statSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, basename } from 'node:path';
 import { homedir } from 'node:os';
 import type { Event, SourceStatus } from '../types.js';
 import type { ProjectResolver } from '../project.js';
@@ -11,12 +11,14 @@ export function codexHomes(): string[] {
   return [...new Set(c.map((p) => p.toLowerCase()))].map((l) => c.find((p) => p.toLowerCase() === l)!);
 }
 
-function* rollouts(dir: string): Generator<string> {
-  let names: string[]; try { names = readdirSync(dir); } catch { return; }
+// The sessions root must be readable (a failure surfaces); unreadable subfolders are skipped.
+function* rollouts(dir: string, root = true): Generator<string> {
+  let names: string[];
+  try { names = readdirSync(dir); } catch (e) { if (root) throw e; return; }
   for (const n of names) {
     const p = join(dir, n);
     let s; try { s = statSync(p); } catch { continue; }
-    if (s.isDirectory()) yield* rollouts(p);
+    if (s.isDirectory()) yield* rollouts(p, false);
     else if (n.startsWith('rollout-') && n.endsWith('.jsonl')) yield p;
   }
 }
@@ -32,6 +34,8 @@ const idOf = (o: unknown, k: string): string | undefined => {
   return v && v.length ? v : undefined;
 };
 
+const clamp = (u: Usage): Usage => ({ input: Math.max(0, u.input), cached: Math.max(0, u.cached), write: Math.max(0, u.write), output: Math.max(0, u.output) });
+
 export async function* readCodex(homes: string[], year: number, tz: string, projects: ProjectResolver,
   statuses: SourceStatus[]): AsyncGenerator<Event> {
   const status: SourceStatus = { name: 'codex', status: homes.length ? 'read' : 'not-found', events: 0, badLines: 0 };
@@ -39,9 +43,14 @@ export async function* readCodex(homes: string[], year: number, tz: string, proj
   const counter = { bad: 0 };
   let readable = 0;
   let failure: string | undefined;
-  for (const home of homes) for (const file of rollouts(join(home, 'sessions'))) {
+  for (const home of homes) {
+    let files: string[];
+    try { files = [...rollouts(join(home, 'sessions'))]; } catch (e) { failure = (e as Error).constructor.name; continue; }
+    for (const file of files) {
+    // A rollout is identified by its file name (carries the thread uuid), never its absolute path.
+    const rid = basename(file, '.jsonl');
     try {
-      let cwd: string | undefined, model: string | undefined, session = file;
+      let cwd: string | undefined, model: string | undefined, session = rid;
       let child = false;
       let prev: Usage | undefined;
       let n = 0;
@@ -64,10 +73,9 @@ export async function* readCodex(homes: string[], year: number, tz: string, proj
         const pt = str(p, 'type');
         let ev: Event | undefined;
         const project = projects.resolve(cwd, 'personal');
-        if (project.tag === 'excluded') continue;
         if (pt === 'task_started' || pt === 'user_message') {
           if (child) continue;
-          ev = { kind: 'turn', agent: 'codex', session, at, project, prompt: true, key: `codex:${file}:${n}` };
+          ev = { kind: 'turn', agent: 'codex', session, at, project, prompt: true, key: `codex:${rid}:${n}` };
         } else if (pt === 'token_count') {
           const info = obj(p, 'info');
           const total = usage(obj(info, 'total_token_usage'));
@@ -75,13 +83,15 @@ export async function* readCodex(homes: string[], year: number, tz: string, proj
           if (!total) continue;
           let delta: Usage;
           if (!prev) delta = total;
-          else if (total.input < prev.input || total.output < prev.output) delta = last ?? total;
+          else if (total.input < prev.input || total.cached < prev.cached || total.write < prev.write || total.output < prev.output) delta = last ?? total;
           else delta = { input: total.input - prev.input, cached: total.cached - prev.cached, write: total.write - prev.write, output: total.output - prev.output };
-          prev = total;
-          ev = { kind: 'turn', agent: 'codex', session, at, project, prompt: false, model, key: `codex:${file}:${n}`,
+          delta = clamp(delta);
+          prev = total; // baseline advances even for excluded readings, so their tokens never leak into the next delta
+          if (project.tag === 'excluded') continue;
+          ev = { kind: 'turn', agent: 'codex', session, at, project, prompt: false, model, key: `codex:${rid}:${n}`,
             tokensIn: fresh(delta), tokensOut: delta.output };
         }
-        if (!ev || !inYear(at, year, tz)) continue;
+        if (!ev || project.tag === 'excluded' || !inYear(at, year, tz)) continue;
         status.events++;
         if (!status.earliest || at < status.earliest) status.earliest = at;
         yield ev;
@@ -89,6 +99,7 @@ export async function* readCodex(homes: string[], year: number, tz: string, proj
       readable++;
     } catch (e) {
       failure = (e as Error).constructor.name;
+    }
     }
   }
   if (failure && readable === 0) { status.status = 'failed'; status.error = failure; }
