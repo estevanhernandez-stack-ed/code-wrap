@@ -1,13 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Event, SourceStatus } from '../types.js';
 import type { ProjectResolver } from '../project.js';
 import { inYear } from '../crunch/time.js';
 
 export const IMPORT_CAP = 5000;
-const LOCKFILES = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|Pipfile\.lock|uv\.lock|composer\.lock|Gemfile\.lock|go\.sum|packages\.lock\.json|[^/]+\.lock)$/i;
-const GENERATED = /(^|\/)(dist|build|out|vendor|node_modules|\.next|coverage|target|bin|obj)\/|\.min\.(js|css)$|\.g\.cs$|\.designer\.cs$|\.map$/i;
+const LOCKFILES = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|Pipfile\.lock|uv\.lock|composer\.lock|Gemfile\.lock|go\.sum|packages\.lock\.json|flake\.lock|Podfile\.lock|deno\.lock|mix\.lock|pubspec\.lock)$/i;
+const GENERATED = /(^|\/)(dist|vendor|node_modules|\.next|coverage)\/|^(build|out|target|obj)\/|\.min\.(js|css)$|\.g\.cs$|\.designer\.cs$|\.map$/i;
 export const isExcludedPath = (p: string) => LOCKFILES.test(p) || GENERATED.test(p);
 
 const git = (cwd: string, args: string[], input?: string) =>
@@ -36,7 +36,13 @@ export function discoverRepos(roots: string[], depth = 3): string[] {
     }
   };
   roots.forEach((r) => visit(r, depth));
-  return out;
+  const real = new Set<string>();
+  return out.filter((d) => {
+    let k = d; try { k = realpathSync(d); } catch { /* keep as is */ }
+    if (process.platform === 'win32') k = k.toLowerCase();
+    if (real.has(k)) return false;
+    real.add(k); return true;
+  });
 }
 
 function attrExcluded(repo: string, paths: string[]): Set<string> {
@@ -59,7 +65,8 @@ export async function* readGit(repos: string[], emails: string[], year: number, 
   statuses.push(status);
   const mine = new Set(emails.map((e) => e.toLowerCase()));
   const seen = new Set<string>();
-  const since = `${year - 1}-12-30`, until = `${year + 1}-01-02`;   // widened; inYear() trims by local time
+  const seenTags = new Set<string>();
+  const since = `${year - 1}-12-30`;   // --since filters by committer date, inYear() trims by author date, so no --until
   let readable = 0;
   let failure: string | undefined;
   const emit = (e: Event & { at: string }) => {
@@ -72,7 +79,7 @@ export async function* readGit(repos: string[], emails: string[], year: number, 
     if (project.tag === 'excluded') continue;
     let raw: string;
     try {
-      raw = git(repo, ['log', '--all', '--no-merges', '--numstat', '--no-renames', `--since=${since}`, `--until=${until}`,
+      raw = git(repo, ['-c', 'core.quotepath=off', 'log', '--all', '--no-merges', '--numstat', '--no-renames', `--since=${since}`,
         '--format=%x1e%H%x1f%aI%x1f%ae%x1f%s']);
     } catch (e) { failure = (e as Error).constructor.name; continue; }
     readable++;
@@ -98,7 +105,7 @@ export async function* readGit(repos: string[], emails: string[], year: number, 
       if (/\(#\d+\)\s*$/.test(c.subject)) yield emit({ kind: 'pr', sha: c.sha, at: c.at, project });
     }
     try {
-      const merges = git(repo, ['log', '--all', '--merges', `--since=${since}`, `--until=${until}`, '--format=%H%x1f%aI%x1f%s']);
+      const merges = git(repo, ['log', '--all', '--merges', `--since=${since}`, '--format=%H%x1f%aI%x1f%s']);
       for (const l of merges.split('\n').filter(Boolean)) {
         const [sha, atRaw, ...subj] = l.split('\x1f');
         const iso = isoOf(atRaw);
@@ -107,11 +114,15 @@ export async function* readGit(repos: string[], emails: string[], year: number, 
           yield emit({ kind: 'pr', sha, at: iso, project });
         }
       }
-      const tags = git(repo, ['for-each-ref', 'refs/tags', '--format=%(refname:short)%1f%(creatordate:iso-strict)']);
+      const tags = git(repo, ['for-each-ref', 'refs/tags', '--format=%(refname:short)%1f%(creatordate:iso-strict)%1f%(objectname)']);
       for (const l of tags.split('\n').filter(Boolean)) {
-        const [name, atRaw] = l.split('\x1f');
+        const [name, atRaw, obj] = l.split('\x1f');
         const iso = isoOf(atRaw);
-        if (iso && inYear(iso, year, tz)) yield emit({ kind: 'tag', name, at: iso, project });
+        const tk = `${obj}:${name}`;
+        if (iso && inYear(iso, year, tz) && !seenTags.has(tk)) {
+          seenTags.add(tk);
+          yield emit({ kind: 'tag', name, at: iso, project });
+        }
       }
     } catch { /* merges and tags are best effort */ }
   }

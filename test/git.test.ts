@@ -68,3 +68,86 @@ it('parses an empty commit (no numstat) without throwing', async () => {
   expect(c).toHaveLength(2);
   expect(c.some((x) => x.added === 0 && x.files === 0)).toBe(true);
 });
+
+const ENV = (at: string, email = 'me@example.com', cat = at) => ({ ...process.env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: cat,
+  GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_EMAIL: email, GIT_AUTHOR_NAME: 'T', GIT_COMMITTER_NAME: 'T' });
+const g = async (cwd: string, args: string[], env = process.env) => {
+  const { execFileSync } = await import('node:child_process');
+  return execFileSync('git', args, { cwd, env, encoding: 'utf8' });
+};
+const run = async (repos: string[], emails = ['me@example.com']) => {
+  const st: SourceStatus[] = []; const ev: Event[] = [];
+  for await (const e of readGit(repos, emails, 2026, 'UTC', new ProjectResolver(cfg), st)) ev.push(e);
+  return { st: st[0], ev };
+};
+type C = Extract<Event, { kind: 'commit' }>;
+const commitsOf = (ev: Event[]) => ev.filter((e): e is C => e.kind === 'commit');
+
+it('path exclusions: real source under bin/, src/build/, nested target/ stay counted', () => {
+  for (const p of ['bin/cli.js', 'src/build/compile.ts', 'packages/x/target/lib.rs', 'src/db.lock', 'src/out/a.ts'])
+    expect(isExcludedPath(p)).toBe(false);
+  for (const p of ['build/x.js', 'out/a.js', 'target/debug/x', 'flake.lock', 'Podfile.lock', 'deno.lock', 'mix.lock', 'pubspec.lock', 'a/dist/x.js'])
+    expect(isExcludedPath(p)).toBe(true);
+});
+
+it('author date in the year counts even when the committer date is after year end', async () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-git-'));
+  const repo = makeRepo(join(t, 'r'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.ts': lines(2) } }]);
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(join(repo, 'b.ts'), lines(7));
+  await g(repo, ['add', 'b.ts']);
+  await g(repo, ['commit', '-q', '-m', 'late committer'], ENV('2026-12-31T20:00:00Z', 'me@example.com', '2027-02-01T10:00:00Z'));
+  const { ev } = await run([repo]);
+  expect(commitsOf(ev).map((c) => c.added).sort()).toEqual([2, 7]);
+});
+
+it('a clone with one extra commit yields each tag once, and the same repo twice is not double counted', async () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-git-'));
+  const a = makeRepo(join(t, 'a'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.ts': lines(2) }, tag: 'v1' }]);
+  const b = join(t, 'b');
+  await g(t, ['clone', '-q', a, b]);
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(join(b, 'x.ts'), lines(3));
+  await g(b, ['add', 'x.ts']);
+  await g(b, ['commit', '-q', '-m', 'more'], ENV('2026-03-05T10:00:00Z'));
+  const { ev } = await run([a, b, a]);
+  expect(ev.filter((e) => e.kind === 'tag')).toHaveLength(1);
+  expect(commitsOf(ev)).toHaveLength(2);
+});
+
+it('discoverRepos dedupes the same repo reached twice', () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-git-'));
+  makeRepo(join(t, 'code', 'r'), []);
+  expect(discoverRepos([join(t, 'code'), join(t, 'code', 'r')])).toHaveLength(1);
+});
+
+it('a "Merge pull request #" merge commit yields one pr event', async () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-git-'));
+  const repo = makeRepo(join(t, 'r'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.ts': lines(2) } }]);
+  const { writeFileSync } = await import('node:fs');
+  await g(repo, ['checkout', '-q', '-b', 'feat']);
+  writeFileSync(join(repo, 'f.ts'), lines(4));
+  await g(repo, ['add', 'f.ts']);
+  await g(repo, ['commit', '-q', '-m', 'feature'], ENV('2026-03-02T10:00:00Z'));
+  await g(repo, ['checkout', '-q', 'main']);
+  writeFileSync(join(repo, 'm.ts'), lines(1));
+  await g(repo, ['add', 'm.ts']);
+  await g(repo, ['commit', '-q', '-m', 'main work'], ENV('2026-03-03T10:00:00Z'));
+  await g(repo, ['merge', '--no-ff', '-q', '-m', 'Merge pull request #7 from x/feat', 'feat'], ENV('2026-03-04T10:00:00Z', 'other@example.com'));
+  const { ev } = await run([repo]);
+  expect(ev.filter((e) => e.kind === 'pr')).toHaveLength(1);
+  expect(commitsOf(ev)).toHaveLength(3);
+});
+
+it('filter=lfs paths are not counted; IMPORT_CAP boundary', async () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-git-'));
+  const repo = makeRepo(join(t, 'r'), [
+    { at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'big.bin2': lines(40), 'src/k.ts': lines(3) } },
+    { at: '2026-03-02T10:00:00Z', email: 'me@example.com', files: { 'src/cap.ts': lines(5000) } },
+    { at: '2026-03-03T10:00:00Z', email: 'me@example.com', files: { 'src/cap2.ts': lines(5001) } },
+  ], '*.bin2 filter=lfs diff=lfs merge=lfs -text\n');
+  const c = commitsOf((await run([repo])).ev).sort((a, b) => a.at.localeCompare(b.at));
+  // first commit: src/k.ts 3 + .gitattributes 1; the 40-line lfs file is excluded
+  expect(c.map((x) => x.added)).toEqual([4, 5000, 5001]);
+  expect(c.map((x) => x.excludedAsImport)).toEqual([false, false, true]);
+});
