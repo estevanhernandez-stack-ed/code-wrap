@@ -1,0 +1,35 @@
+export type AgentId = 'claude' | 'codex' | 'antigravity';
+export type Tag = 'personal' | 'work' | 'excluded';
+
+export interface ProjectRef { id: string; name: string; tag: Tag }
+
+export type Event =
+  | { kind: 'turn'; agent: AgentId; session: string; at: string; project: ProjectRef;
+      model?: string; tokensIn?: number; tokensOut?: number; prompt: boolean; key: string }
+  | { kind: 'edit'; agent: AgentId; session: string; at: string; project: ProjectRef;
+      linesAdded: number; linesDeleted: number; key: string }
+  | { kind: 'commit'; sha: string; at: string; project: ProjectRef;
+      added: number; deleted: number; excludedAsImport: boolean; files: number }
+  | { kind: 'pr'; sha: string; at: string; project: ProjectRef }
+  | { kind: 'tag'; name: string; at: string; project: ProjectRef }
+  | { kind: 'usage-day'; agent: AgentId; day: string; tokensIn: number; tokensOut: number;
+      byModel: Record<string, number> }
+  | { kind: 'decision'; at: string; project: ProjectRef; title?: string };
+
+export interface SourceStatus {
+  name: string;               // 'claude:<dir label>', 'codex', 'antigravity', 'git', 'sanduhr', 'decisions'
+  status: 'read' | 'not-found' | 'failed' | 'excluded';
+  events: number;
+  badLines: number;
+  earliest?: string;          // ISO, earliest event in the year
+  error?: string;             // error class name only, never a message
+}
+
+export interface EventsFile {
+  version: 1;
+  host: string;
+  year: number;
+  generatedAt: string;
+  sources: SourceStatus[];
+  events: Event[];
+}
