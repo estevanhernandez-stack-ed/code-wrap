@@ -13,19 +13,23 @@ export const MAX_ICON_BYTES = 256 * 1024;
 
 /** The first candidate that is a regular file inside the repo. A symlink that resolves outside it is skipped. */
 export function findIcon(root: string): string | undefined {
-  let realRoot: string;
-  try { realRoot = realpathSync(root); } catch { return undefined; }
   for (const rel of ICON_CANDIDATES) {
     const p = join(root, ...rel.split('/'));
-    try {
-      lstatSync(p);
-      const real = realpathSync(p);
-      if (!real.startsWith(realRoot.endsWith(sep) ? realRoot : realRoot + sep)) continue;
-      if (!statSync(real).isFile()) continue;
-      return p;
-    } catch { /* missing or unreadable: next candidate */ }
+    if (insideRoot(p, root)) return p;
   }
   return undefined;
+}
+
+/** True when `path` is a regular file whose real location is inside the real repo root. Checked at collect
+ *  and again at crunch, since icons.json is a plain file anyone could have edited. */
+export function insideRoot(path: string, root: string): boolean {
+  try {
+    const realRoot = realpathSync(root);
+    lstatSync(path);
+    const real = realpathSync(path);
+    if (!real.startsWith(realRoot.endsWith(sep) ? realRoot : realRoot + sep)) return false;
+    return statSync(real).isFile();
+  } catch { return false; }
 }
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];

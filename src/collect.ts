@@ -64,12 +64,12 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   }
   if (o.iconsPath) {
     // Icons follow names: personal projects with a repo root only, and work or excluded ids are dropped.
-    const found: Record<string, string> = {};
+    const found: Record<string, { path: string; root: string }> = {};
     const gone: string[] = [];   // personal, but the icon file is no longer in the repo
     for (const id of Object.keys(real)) {
       const root = projects.rootOf(id);
       const icon = root && findIcon(root);
-      if (icon) found[id] = icon; else gone.push(id);
+      if (icon && root) found[id] = { path: icon, root }; else gone.push(id);
     }
     const drop = new Set(projects.excludedIds());
     for (const e of events) if ('project' in e && e.project.tag === 'work') drop.add(e.project.id);

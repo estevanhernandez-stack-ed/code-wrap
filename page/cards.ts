@@ -73,7 +73,10 @@ export function projectMark(p: { id: string; name: string; tag?: string }, names
   if (p.tag === 'work') return `<span class="${cls} work" aria-hidden="true"></span>`;
   const url = icons?.[p.id];
   if (url && ICON_URL.test(url)) return `<img class="${cls} real" src="${esc(url)}" alt="">`;
-  const letter = ([...names(p.name).trim()][0] ?? '?').toUpperCase();
+  const shown = names(p.name).trim();
+  // Every stand-in starts with "Project"; the adjective is what tells rows apart.
+  const m = /^Project ([A-Z][a-z]+) [A-Z][a-z]+$/.exec(shown);
+  const letter = ([...(m ? m[1] : shown)][0] ?? '?').toUpperCase();
   return `<span class="${cls} mono" aria-hidden="true">${esc(letter)}</span>`;
 }
 

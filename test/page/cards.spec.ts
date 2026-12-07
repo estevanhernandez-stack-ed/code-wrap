@@ -184,3 +184,18 @@ test('a report without projectIcons (older file) still renders monograms', async
   await expect(page.locator('#stage .top li .pmark').first()).toBeVisible();
   await expect(page.locator('#stage .top img')).toHaveCount(0);
 });
+
+test('masked rows show the adjective letter of the stand-in name, not a column of Ps', async ({ page }) => {
+  await withTheme(page, 'dark');
+  await page.route('**/wrapped.json', async (route) => {
+    const r = await (await route.fetch()).json();
+    const card = r.cards.find((c: any) => c.id === 'projects');
+    ['Project Amber Falcon', 'Project Teal Heron'].forEach((name, i) => { card.data.top[i].project.name = name; });
+    await route.fulfill({ json: r });
+  });
+  await page.goto('/');
+  await ready(page);
+  while ((await page.locator('#stage .card').getAttribute('data-card')) !== 'projects') await page.click('#next');
+  await expect(page.locator('#stage .top li .pmark').nth(0)).toHaveText('A');
+  await expect(page.locator('#stage .top li .pmark').nth(1)).toHaveText('T');
+});

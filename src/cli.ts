@@ -14,7 +14,7 @@ import { isPseudonym } from './pseudonym.js';
 import { loadConfig, type Config } from './config.js';
 import { readDecisionTitles } from './readers/decisions.js';
 import { namesPath, iconsPath, readNameMap, readIconMap } from './names.js';
-import { iconDataUrl } from './icons.js';
+import { iconDataUrl, insideRoot } from './icons.js';
 import { collect } from './collect.js';
 import { mergeEvents, loadEventsFiles } from './merge.js';
 import { serve } from './serve.js';
@@ -104,7 +104,8 @@ function embedIcons(r: WrappedReport, unmasked: Set<string>, workIds: Set<string
   const out: Record<string, string> = {};
   for (const id of shown) {
     if (!unmasked.has(id) || workIds.has(id) || !(id in files)) continue;
-    const url = iconDataUrl(files[id]);
+    if (!insideRoot(files[id].path, files[id].root)) continue;
+    const url = iconDataUrl(files[id].path);
     if (url) out[id] = url;
   }
   return out;
@@ -152,7 +153,7 @@ commands.crunch = async (rest, v, print) => {
     decisionsPath: typeof v.decisions === 'string' ? v.decisions : undefined, cfg: configFor(v),
     iconsPath: v['no-icons'] === true ? null : iconsPath() });
   print(`Wrote ${path}`);
-  if (icons) print(`${icons} icons found`);
+  if (icons) print(`${icons} ${icons === 1 ? 'icon' : 'icons'} found`);
   if (standIns) print(`${standIns} ${standIns === 1 ? 'project shows' : 'projects show'} a stand-in name. Pass --names <file> from the machine that saw them to show real names.`);
   return 0;
 };

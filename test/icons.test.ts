@@ -9,6 +9,7 @@ import { findIcon, iconDataUrl, ICON_CANDIDATES } from '../src/icons.js';
 import { makeRepo, lines } from './helpers/gitrepo.js';
 import { pseudonym } from '../src/pseudonym.js';
 import { tinyPng } from './helpers/png.js';
+import { projectMark } from '../page/cards.js';
 import type { Config } from '../src/config.js';
 
 afterEach(() => { vi.unstubAllEnvs(); });
@@ -29,7 +30,7 @@ it('collect: a personal repo with logo.png lands in icons.json under its project
   const id = (f.events.find((e) => 'project' in e) as { project: { id: string } }).project.id;
   const map = readIconMap(iconsPath);
   expect(Object.keys(map)).toEqual([id]);
-  expect(map[id]).toBe(join(repo, 'logo.png'));
+  expect(map[id]).toEqual({ path: join(repo, 'logo.png'), root: repo });
   // Events files carry no icon data and no paths.
   expect(JSON.stringify(f)).not.toContain('logo.png');
 });
@@ -60,7 +61,7 @@ it('collect: no iconsPath writes nothing; icons.json is separate from --keep-nam
   await collect({ year: 2026, tz: 'UTC', homes: empty, extraReaders: [], cfg: cfg([join(t, 'repos')]) });
   expect(existsSync(iconsPath)).toBe(false);
   await collect({ year: 2026, tz: 'UTC', homes: empty, extraReaders: [], cfg: cfg([join(t, 'repos')]), iconsPath, keepNames: true });
-  expect(Object.values(readIconMap(iconsPath))).toEqual([join(repo, 'icon.svg')]);
+  expect(Object.values(readIconMap(iconsPath)).map((e) => e.path)).toEqual([join(repo, 'icon.svg')]);
 });
 
 it('findIcon: fixed order, regular files only, symlinks out of the repo are skipped', () => {
@@ -98,7 +99,8 @@ const setup = (extra: { logo?: Buffer | string; name?: string } = {}) => {
   const names = join(d, 'names.json');
   writeFileSync(names, JSON.stringify({ pp: 'demo-app' }));
   const icons = join(d, 'icons.json');
-  writeIconMap({ pp: logo, ww: logo }, icons);
+  const entry = { path: logo, root: d };
+  writeIconMap({ pp: entry, ww: entry }, icons);
   const ev = evFile(d, [...turns(proj('pp', pseudonym('pp'), 'personal')), ...turns(proj('ww', 'a work project', 'work'))]);
   const run = (o: Record<string, unknown> = {}) =>
     JSON.parse(readFileSync(crunchFile(ev, { out: join(d, 'o.json'), tz: 'UTC', namesPaths: [names], iconsPath: icons, ...o }), 'utf8'));
@@ -115,12 +117,50 @@ it('crunch: the same project with no names map (still masked) gets none', () => 
   expect(setup().run({ namesPaths: null }).projectIcons).toEqual({});
 });
 
-it('crunch: a work project gets none even when icons.json has an entry for it', () => {
+it('crunch: a work project gets none even when it is also personal elsewhere and icons.json has an entry', () => {
   const s = setup();
+  // The same id seen as personal on another machine: unmasked by the map, but work wins.
+  writeFileSync(s.ev, JSON.stringify({ version: 1, host: 'x', year: 2026, generatedAt: '', sources: [], excluded: [], events: [
+    ...turns(proj('pp', pseudonym('pp'), 'personal')), ...turns(proj('ww', 'a work project', 'work')),
+    ...turns(proj('ww', pseudonym('ww'), 'personal')).map((e) => ({ ...e, key: e.key + 'p' }))] }));
   writeFileSync(s.names, JSON.stringify({ pp: 'demo-app', ww: 'client-thing' }));
   const r = s.run();
+  const top = r.cards.find((c: { id: string }) => c.id === 'projects').data.top as { project: { id: string } }[];
+  expect(top.map((t) => t.project.id)).toContain('ww');   // the work id is on a card, so only the guard keeps its icon out
   expect(r.projectIcons.ww).toBeUndefined();
-  expect(JSON.stringify(r)).not.toContain('client-thing');
+  expect(Object.keys(r.projectIcons)).toEqual(['pp']);
+});
+
+it('crunch: an excluded id with a hand-written icons.json entry gets no icon', () => {
+  const s = setup();
+  writeFileSync(s.names, JSON.stringify({ pp: 'demo-app', xx: 'hidden' }));
+  writeIconMap({ xx: { path: s.logo, root: s.d } }, s.icons);
+  writeFileSync(s.ev, JSON.stringify({ version: 1, host: 'x', year: 2026, generatedAt: '', sources: [], excluded: ['xx'], events: [
+    ...turns(proj('pp', pseudonym('pp'), 'personal')), ...turns(proj('xx', 'hidden', 'excluded'))] }));
+  expect(Object.keys(s.run().projectIcons)).toEqual(['pp']);
+});
+
+it('crunch: an entry whose file is outside its recorded root, or an old bare-path entry, is skipped', () => {
+  const s = setup();
+  const elsewhere = join(mk(), 'repo');
+  mkdirSync(elsewhere);
+  writeIconMap({ pp: { path: s.logo, root: elsewhere } }, s.icons);
+  expect(s.run().projectIcons).toEqual({});
+  writeFileSync(s.icons, JSON.stringify({ pp: s.logo }));   // pre-fix shape: a bare path cannot be verified
+  expect(readIconMap(s.icons)).toEqual({});
+  expect(s.run().projectIcons).toEqual({});
+});
+
+it('crunch: a symlink in icons.json that resolves outside its repo root is skipped', () => {
+  const s = setup();
+  const root = join(s.d, 'repo');
+  mkdirSync(root);
+  const outside = join(s.d, 'outside.png');
+  writeFileSync(outside, tinyPng());
+  const link = join(root, 'logo.png');
+  try { symlinkSync(outside, link); } catch { return; }   // no symlink right on this machine: the outside-root test above still covers the check
+  writeIconMap({ pp: { path: link, root } }, s.icons);
+  expect(s.run().projectIcons).toEqual({});
 });
 
 it('crunch: a 300 KB file is skipped', () => {
@@ -144,7 +184,7 @@ it('crunch: no iconsPath, or a missing file, gives {} without throwing', () => {
   const s = setup();
   expect(s.run({ iconsPath: undefined }).projectIcons).toEqual({});
   expect(s.run({ iconsPath: join(s.d, 'nope.json') }).projectIcons).toEqual({});
-  writeIconMap({ pp: join(s.d, 'gone.png') }, s.icons);
+  writeIconMap({ pp: { path: join(s.d, 'gone.png'), root: s.d } }, s.icons);
   expect(s.run().projectIcons).toEqual({});
 });
 
@@ -154,14 +194,24 @@ it('CLI: crunch embeds icons from the local home, --no-icons gives {}, and the c
   const s = setup();
   mkdirSync(join(home, '.coding-wrapped'), { recursive: true });
   writeFileSync(join(home, '.coding-wrapped', 'names.json'), JSON.stringify({ pp: 'demo-app' }));
-  writeIconMap({ pp: s.logo }, join(home, '.coding-wrapped', 'icons.json'));
+  writeIconMap({ pp: { path: s.logo, root: s.d } }, join(home, '.coding-wrapped', 'icons.json'));
   const out: string[] = [];
   const crunch = (...flags: string[]) => main(['crunch', s.ev, '--tz', 'UTC', '--out', join(s.d, 'cli.json'), ...flags], (x) => out.push(x));
   expect(await crunch()).toBe(0);
   expect(Object.keys(JSON.parse(readFileSync(join(s.d, 'cli.json'), 'utf8')).projectIcons)).toEqual(['pp']);
-  expect(out.join('\n')).toContain('1 icons found');
+  expect(out.join('\n')).toContain('1 icon found');
+  expect(out.join('\n')).not.toContain('1 icons found');
   out.length = 0;
   expect(await crunch('--no-icons')).toBe(0);
   expect(JSON.parse(readFileSync(join(s.d, 'cli.json'), 'utf8')).projectIcons).toEqual({});
   expect(out.join('\n')).not.toContain('icons found');
+});
+
+it('monogram: a stand-in name shows its adjective letter, a real name its first letter, work keeps the glyph', () => {
+  const id = (x: string) => x;
+  expect(projectMark({ id: 'a', name: 'Project Amber Falcon', tag: 'personal' }, id, {})).toContain('>A</span>');
+  expect(projectMark({ id: 'b', name: 'Project Zero', tag: 'personal' }, id, {})).toContain('>P</span>');
+  expect(projectMark({ id: 'c', name: 'lantern', tag: 'personal' }, id, {})).toContain('>L</span>');
+  expect(projectMark({ id: 'd', name: 'a work project', tag: 'work' }, id, {})).toContain('pmark work');
+  expect(projectMark({ id: 'e', name: '<b>', tag: 'personal' }, id, {})).toContain('>&lt;</span>');
 });
