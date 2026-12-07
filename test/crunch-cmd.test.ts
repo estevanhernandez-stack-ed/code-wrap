@@ -70,7 +70,7 @@ it('merges several files and prints the stand-in count', async () => {
   const code = await main(['crunch', d, '--out', out, '--tz', 'UTC', '--names', join(d, 'missing.json')], (s) => lines.push(s));
   expect(code).toBe(0);
   expect(lines[0]).toBe(`Wrote ${out}`);
-  expect(lines[1]).toBe('1 projects show a stand-in name. Pass --names <file> from the machine that saw them to show real names.');
+  expect(lines[1]).toBe('1 project shows a stand-in name. Pass --names <file> from the machine that saw them to show real names.');
 });
 
 it('needs an input', async () => {

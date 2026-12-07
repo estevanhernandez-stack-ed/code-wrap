@@ -4,3 +4,4 @@ dist/
 events-*.json
 wrapped-*.json
 .coding-wrapped/
+!test/fixtures/report/events-2026.json

@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { pathToFileURL } from 'node:url';
-import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { writeFileSync, mkdirSync, realpathSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join, dirname } from 'node:path';
 import type { Event, EventsFile } from './types.js';
 import { computeMetrics } from './crunch/metrics.js';
 import { buildReport } from './crunch/report.js';
@@ -11,6 +14,7 @@ import { loadConfig } from './config.js';
 import { namesPath, readNameMap } from './names.js';
 import { collect } from './collect.js';
 import { mergeEvents, loadEventsFiles } from './merge.js';
+import { serve } from './serve.js';
 
 export type Print = (s: string) => void;
 
@@ -21,7 +25,7 @@ Commands:
   collect           write this machine's events file
   merge <files|dirs...>  merge events files (or folders of them) into one
   crunch <files|dirs...>  write wrapped-<year>.json from events files (or folders)
-  open <file>       open the page for an existing report
+  open <file>       serve and open the page for an existing report
   sources           list the sources found and their tags
 
 Options:
@@ -34,6 +38,9 @@ Options:
   --keep-names      collect: keep personal project names in the file (default: masked)
   --work-surface    collect: projects with no tag count as work on this machine
   --host <label>    name this machine in the events file (default: hostname)
+  --with <f|dir>    run: also merge these events files (repeatable)
+  --port <n>        open/run: port for the local server (default: any free port)
+  --no-browser      open/run: print the address, do not open a browser
   --decisions <f>   626 dashboard decisions export (JSON)
   --help`;
 
@@ -46,16 +53,17 @@ export const commands: Record<string, Command> = {};
 const tzNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const yearOf = (v: CliValues) => Number(v.year ?? new Date().getFullYear());
 const list = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
-const opts = (v: CliValues) => {
+// One place that turns flags into CollectOptions, shared by collect, sources and run.
+export const collectOpts = (v: CliValues) => {
   const cfg = loadConfig();
   if (v['work-surface']) cfg.defaultTag = 'work';
   return { year: yearOf(v), tz: tzNow(), cfg, extraRoots: list(v.root),
     extraConfigDirs: list(v['config-dir']), host: typeof v.host === 'string' ? v.host : undefined,
-    keepNames: v['keep-names'] === true };
+    keepNames: v['keep-names'] === true, namesPath: namesPath() };
 };
 
 commands.collect = async (_rest, v, print) => {
-  const f = await collect({ ...opts(v), namesPath: namesPath() });
+  const f = await collect(collectOpts(v));
   const out = (v.out as string) ?? `events-${f.host}-${f.year}.json`;
   writeFileSync(out, JSON.stringify(f));
   print(`Wrote ${out}: ${f.events.length} events. Project names are masked; real names stay in ~/.coding-wrapped/names.json. It still holds times; keep it to yourself. Change the machine label with --host.`);
@@ -106,17 +114,49 @@ commands.crunch = async (rest, v, print) => {
   const { path, standIns } = crunchCore(rest, { out: typeof v.out === 'string' ? v.out : undefined,
     tz: typeof v.tz === 'string' ? v.tz : undefined, namesPaths: [namesPath(), ...names] });
   print(`Wrote ${path}`);
-  if (standIns) print(`${standIns} projects show a stand-in name. Pass --names <file> from the machine that saw them to show real names.`);
+  if (standIns) print(`${standIns} ${standIns === 1 ? 'project shows' : 'projects show'} a stand-in name. Pass --names <file> from the machine that saw them to show real names.`);
   return 0;
 };
 commands.sources = async (_rest, v, print) => {
   let stats = { defaulted: 0, defaultTag: 'personal' as string };
-  const f = await collect({ ...opts(v), onStats: (s) => { stats = s; } });
+  const f = await collect({ ...collectOpts(v), namesPath: null, onStats: (s) => { stats = s; } });
   for (const s of f.sources)
     print(`${s.name.padEnd(28)} ${s.status.padEnd(10)} ${String(s.events).padStart(8)} events  since ${s.earliest?.slice(0, 10) ?? '-'}${s.badLines ? `  (${s.badLines} unreadable lines)` : ''}`);
   if (stats.defaulted) print(`${stats.defaulted} projects have no tag and count as ${stats.defaultTag}. Tag them in config.json, or run collect with --work-surface on a work machine.`);
   print('Tags and emails: ~/.coding-wrapped/config.json');
   return 0;
+};
+
+const pageDir = () => join(dirname(fileURLToPath(import.meta.url)), 'page');
+export const hasFfmpeg = () => spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0
+  && spawnSync('ffprobe', ['-version'], { stdio: 'ignore' }).status === 0;
+const openBrowser = (url: string) => {
+  const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url]]
+    : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  const child = spawn(cmd as string, args as string[], { stdio: 'ignore', detached: true });
+  child.on('error', () => {});   // no opener installed: the printed address still works
+  child.unref();
+};
+
+async function openReport(reportPath: string, v: CliValues, print: Print): Promise<number> {
+  const s = await serve({ reportPath, pageDir: pageDir(), port: v.port ? Number(v.port) : undefined, ffmpeg: hasFfmpeg() });
+  print(`Your Wrapped is at ${s.url} (this machine only). Ctrl+C to stop.`);
+  if (!v['no-browser']) openBrowser(s.url);
+  await new Promise(() => {});   // serve until interrupted
+  return 0;
+}
+commands.open = async (rest, v, print) => (rest[0] ? openReport(rest[0], v, print) : (print('open needs a report file'), 2));
+commands.run = async (_rest, v, print) => {
+  const o = collectOpts(v);
+  const dir = join(homedir(), '.coding-wrapped', String(o.year));
+  mkdirSync(dir, { recursive: true });
+  const f = await collect(o);
+  const ev = join(dir, `events-${f.host}-${o.year}.json`);
+  writeFileSync(ev, JSON.stringify(f));
+  for (const s of f.sources) print(`  ${s.name}: ${s.status}${s.earliest ? `, since ${s.earliest.slice(0, 10)}` : ''}`);
+  const report = crunchFile([ev, ...list(v.with)], { out: join(dir, `wrapped-${o.year}.json`),
+    tz: typeof v.tz === 'string' ? v.tz : o.tz, namesPaths: [namesPath(), ...list(v.names)] });
+  return openReport(report, v, print);
 };
 
 export async function main(argv: string[], print: Print = console.log): Promise<number> {
@@ -127,6 +167,7 @@ export async function main(argv: string[], print: Print = console.log): Promise<
       'config-dir': { type: 'string', multiple: true }, out: { type: 'string' },
       decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'work-surface': { type: 'boolean' }, help: { type: 'boolean' },
       names: { type: 'string', multiple: true }, tz: { type: 'string' },
+      port: { type: 'string' }, 'no-browser': { type: 'boolean' }, with: { type: 'string', multiple: true },
     },
   });
   if (values.help) { print(USAGE); return 0; }
@@ -136,6 +177,13 @@ export async function main(argv: string[], print: Print = console.log): Promise<
   return fn(rest, values, print);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  main(process.argv.slice(2)).then((c) => process.exit(c));
+const isEntry = (): boolean => {
+  const argv1 = process.argv[1];
+  if (!argv1) return false;
+  try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(argv1); } catch { return false; }
+};
+
+if (isEntry()) {
+  main(process.argv.slice(2)).then((c) => process.exit(c))
+    .catch((e) => { console.error(e instanceof Error ? e.message : String(e)); process.exit(1); });
 }
