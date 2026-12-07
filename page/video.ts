@@ -25,13 +25,17 @@ function drawFrame(ctx: Ctx, img: ImageBitmap, t: number, bg: string) {
   ctx.globalAlpha = 1;
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
-  const p = Math.min(1, t / ENTER);
+  // Sample one frame ahead so no frame is pure background: a cut never flashes the page color.
+  const p = Math.min(1, (t + 1 / FPS) / ENTER);
   ctx.globalAlpha = ease(p);
   ctx.drawImage(img, 0, (1 - ease(p)) * H * 0.08, W, H);
   ctx.globalAlpha = 1;
 }
 
 async function bitmaps(r: WrappedReport, names: NameMap, icons: ProjectIcons, into: ImageBitmap[]) {
+  // Test seam, same gate as __lastExportTheme: what the frame source is handed.
+  if (location.hostname === '127.0.0.1')
+    (window as unknown as { __lastVideoArgs?: unknown }).__lastVideoArgs = { names, icons, report: r };
   for (const [i, c] of r.cards.entries())
     into.push(await createImageBitmap(await cardPng(c, names, r, { index: i, total: r.cards.length }, icons)));
 }

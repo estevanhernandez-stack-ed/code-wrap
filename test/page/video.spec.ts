@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { tinyPng } from '../helpers/png.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const KEY = 'coding-wrapped-theme';
@@ -9,6 +10,7 @@ const ready = async (page: Page) => {
   await page.locator('#stage .card').waitFor();
   await page.evaluate(() => document.fonts.ready);
 };
+const REAL = `data:image/png;base64,${tinyPng(64, [23, 212, 250]).toString('base64')}`;
 const OUT = 'test-results/video-eyeball';
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 
@@ -49,15 +51,16 @@ for (const theme of ['dark', 'light'] as const) {
       const v = document.createElement('video');
       v.src = URL.createObjectURL(blob); v.muted = true;
       await new Promise((ok) => { v.onloadeddata = ok; v.onerror = ok; });
-      v.currentTime = 0.05;
+      v.currentTime = 0.01;   // still inside the first frame (0 to 33 ms)
       await new Promise((ok) => { v.onseeked = ok; });
       const c = document.createElement('canvas'); c.width = 1080; c.height = 1920;
       const ctx = c.getContext('2d')!; ctx.drawImage(v, 0, 0);
-      // Top-left corner: card is still sliding in and mostly transparent here, so it reads as background.
+      // First frame, top-left corner: the card is still ~110 px lower and mostly transparent, so this is pure page background.
       const got = Array.from(ctx.getImageData(4, 4, 1, 1).data.slice(0, 3));
       return { want, got, ext };
     });
-    for (let k = 0; k < 3; k++) expect(Math.abs(r.got[k] - r.want[k])).toBeLessThan(40);
+    console.log('bg', r.want, 'got', r.got);
+    for (let k = 0; k < 3; k++) expect(Math.abs(r.got[k] - r.want[k])).toBeLessThan(4);   // measured diff is 2 or less; a hard-coded #000 reads 7 or more in dark
   });
 }
 
@@ -72,7 +75,7 @@ test('the review offers an optional audio file for the video', async ({ page }) 
   await expect(page.locator('#review-video')).toBeEnabled();
 });
 
-test('Export video downloads a file, keeps names hidden, and frees the button', async ({ page }) => {
+test('Export video downloads a file of the right length and frees the button', async ({ page }) => {
   test.skip(!hasFfmpeg, 'ffmpeg not on PATH');
   test.setTimeout(120_000);
   await withTheme(page, 'dark');
@@ -114,4 +117,60 @@ test('without WebCodecs the recorder path makes a webm of the same size and leng
   expect(info.w).toBe(1080);
   expect(info.h).toBe(1920);
   expect(Math.abs(info.d - info.cards * 2)).toBeLessThan(1);
+});
+
+const ICON_B = `data:image/png;base64,${tinyPng(64, [250, 120, 20]).toString('base64')}`;
+const withReviewFixture = (page: Page) => page.route('**/wrapped.json', async (route) => {
+  const r = await (await route.fetch()).json();
+  const card = r.cards.find((c: any) => c.id === 'projects');
+  const row = (id: string, name: string, tag: string, hours: number) => ({ project: { id, name, tag }, hours });
+  card.data.top = [row('aaa', 'lantern', 'personal', 120), row('bbb', 'Harbor Notes', 'personal', 90),
+    row('ccc', 'a work project', 'work', 60), row('ddd', 'Project Amber Falcon', 'personal', 41)];
+  r.names = ['lantern', 'Harbor Notes', 'Project Amber Falcon'];
+  r.standIns = ['Project Amber Falcon'];
+  r.projectIcons = { aaa: REAL, bbb: ICON_B };
+  const at = r.cards.findIndex((c: any) => c.id === 'archetype');
+  r.cards.splice(at, 0, { id: 'decisions', act: 'what', narration: '', data: { count: 87, picks: [
+    { at: '2026-03-02', title: 'Original pick shown on screen' }] } });
+  r.decisionTitles = ['Keep the server on loopback only', 'Second option'];
+  await route.fulfill({ json: r });
+});
+
+const PICK = 'Keep the server on loopback only';
+const videoArgs = async (page: Page, reveal: boolean, pick: string | null) => {
+  await withTheme(page, 'dark');
+  await withReviewFixture(page);
+  await page.goto('/');
+  await ready(page);
+  await page.click('#export');
+  if (reveal) await page.locator('#review li', { hasText: 'Harbor Notes' }).locator('input').check();
+  if (pick) await page.locator('#review-decisions label', { hasText: pick }).locator('input').check();
+  const got = page.waitForEvent('download', { timeout: 100_000 });
+  await page.click('#review-video');
+  await got;   // the real #review-video path ran to the end
+  return page.evaluate(() => {
+    const a = (window as any).__lastVideoArgs;
+    const dec = a.report.cards.find((c: any) => c.id === 'decisions');
+    return { harbor: a.names('Harbor Notes'), work: a.names('a work project'), standIn: a.names('Project Amber Falcon'),
+      iconKeys: Object.keys(a.icons).sort(), picks: dec.data.picks.map((p: any) => p.title) };
+  });
+};
+
+test('video frames get hidden names, filtered icons and no decision by default', async ({ page }) => {
+  test.setTimeout(120_000);
+  const a = await videoArgs(page, false, null);
+  expect(a.harbor).toBe('Project B');   // lantern is listed first, so it is Project A
+  expect(a.work).toBe('a work project');
+  expect(a.standIn).toBe('Project Amber Falcon');
+  expect(a.iconKeys).toEqual([]);
+  expect(a.picks).toEqual([]);
+});
+
+test('video frames get a revealed name with its icon, and the picked decision', async ({ page }) => {
+  test.setTimeout(120_000);
+  const a = await videoArgs(page, true, PICK);
+  expect(a.harbor).toBe('Harbor Notes');
+  expect(a.work).toBe('a work project');
+  expect(a.iconKeys).toEqual(['bbb']);   // lantern stays hidden, so its icon stays out
+  expect(a.picks).toEqual([PICK]);
 });
