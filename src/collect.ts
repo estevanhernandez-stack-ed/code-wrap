@@ -84,7 +84,6 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   const scrubbed = events.map((e): Event => {
     if (!('project' in e)) return e;
     const { tag, id, name } = e.project;
-    if (tag === 'excluded') return e;
     if (tag === 'personal') real[id] = name;
     if (tag === 'work' && name !== WORK_NAME && name !== pseudonym(id)) workReal[id] = name;
     const masked = tag === 'work' || maskPersonal;

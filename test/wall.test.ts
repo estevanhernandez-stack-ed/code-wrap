@@ -213,3 +213,20 @@ it('run --scope work with no wall exits 2 before writing anything', async () => 
   expect(out).toEqual(['A split report needs a tenant wall: tag every agent home as work or personal in config `homes`. Run `coding-wrapped sources` to see which are untagged.']);
   expect(existsSync(join(home, '.coding-wrapped', '2026'))).toBe(false);
 });
+
+it('collect drops an event whose id is excluded by another reader, even if the event itself says personal', async () => {
+  const repo = makeRepo(join(home, 'code', 'leaky-app'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': lines(2) } }]);
+  const names = join(home, 'names.json');
+  let id = '';
+  const f = await collect({ year: 2026, tz: 'UTC', homes: homesOf([]), namesPath: names, cfg: base(),
+    extraReaders: [async function* ({ projects }) {
+      id = projects.resolve(repo, 'excluded').id;   // marks the id excluded
+      yield { kind: 'turn', agent: 'claude', session: 's', at: '2026-03-02T10:00:00.000Z', prompt: true, key: 'k1',
+        project: { id, tag: 'personal', name: 'leaky-app' } };
+    }] });
+  expect(id).toMatch(/^[0-9a-f]{12}$/);
+  expect(f.events.some((e) => 'project' in e && e.project.id === id)).toBe(false);
+  expect(f.excluded).toContain(id);
+  expect(JSON.stringify(f.events)).not.toContain('leaky-app');
+  expect(existsSync(names) ? readFileSync(names, 'utf8') : '').not.toContain('leaky-app');
+});
