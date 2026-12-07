@@ -81,7 +81,8 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
     kept.push(tag === e.project.tag ? e : { ...e, project: { ...e.project, tag } } as Event);
   }
   events.length = 0;
-  events.push(...kept);
+  // Never spread here: a year of events passes V8's argument limit and throws a stack overflow.
+  for (const e of kept) events.push(e);
   // Work names never leave the machine, and personal names are masked unless asked otherwise.
   // Real personal names go to the local map only, never into the events file.
   const maskPersonal = !o.keepNames && cfg.maskNames !== false;
