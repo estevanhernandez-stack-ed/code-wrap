@@ -1,0 +1,43 @@
+import type { Metrics } from './types.js';
+
+export interface Archetype { name: string; score: (m: Metrics) => number; reason: (m: Metrics) => string }
+const cap = (x: number) => Math.max(0, Math.min(1, x));
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const totalH = (m: Metrics) => m.projects.reduce((a, p) => a + p.hours, 0) || 1;
+
+export const ARCHETYPES: Archetype[] = [
+  { name: 'Night Shift Architect', score: (m) => cap(m.nightShare / 0.5), reason: (m) => `${pct(m.nightShare)} of your hours came after 9 PM` },
+  { name: 'Release Machine', score: (m) => cap(m.tagsPerActiveMonth / 4), reason: (m) => `${Math.round(m.tagsPerActiveMonth * 10) / 10} releases a month` },
+  { name: 'Agent Juggler', score: (m) => {
+      const h = Object.values(m.agentHours).filter((x): x is number => !!x);
+      const sum = h.reduce((a, b) => a + b, 0);
+      if (h.length < 2 || h.filter((x) => x / sum > 0.15).length < 2) return 0;
+      const ent = -h.reduce((a, x) => a + (x / sum) * Math.log(x / sum), 0);
+      return cap(ent / Math.log(h.length));
+    }, reason: (m) => `${Object.keys(m.agentHours).length} agents, none of them in charge` },
+  { name: 'Weekend Warrior', score: (m) => cap(m.weekendShare / 0.45), reason: (m) => `${pct(m.weekendShare)} of your hours on weekends` },
+  { name: 'Streak Keeper', score: (m) => (m.streak && m.streak.days >= 14 ? cap(m.streak.days / m.activeDays) : 0),
+    reason: (m) => `${m.streak?.days} days without a break` },
+  { name: 'Deep Diver', score: (m) => { const s = (m.projects[0]?.hours ?? 0) / totalH(m); return s < 0.4 ? 0 : cap(s); },
+    reason: (m) => `${pct((m.projects[0]?.hours ?? 0) / totalH(m))} of your hours in one project` },
+  { name: 'Polymath', score: (m) => cap(m.projects.filter((p) => p.hours >= 10).length / 12),
+    reason: (m) => `${m.projects.filter((p) => p.hours >= 10).length} projects with real time in them` },
+  { name: 'Steady Hand', score: (m) => {
+      const w = m.weeklyHours;
+      if (w.length < 20) return 0;
+      const mean = w.reduce((a, b) => a + b, 0) / w.length;
+      if (!mean) return 0;
+      const sd = Math.sqrt(w.reduce((a, x) => a + (x - mean) ** 2, 0) / w.length);
+      return cap(1 - sd / mean);
+    }, reason: () => 'the same pace, week after week' },
+];
+
+export function pickArchetype(m: Metrics) {
+  let best: { a: Archetype; s: number } | null = null;
+  for (const a of ARCHETYPES) {
+    const s = a.score(m);
+    if (!best || s > best.s) best = { a, s };
+  }
+  if (!best || best.s < 0.35) return null;
+  return { name: best.a.name, reason: best.a.reason(m), stat: best.a.reason(m) };
+}
