@@ -36,3 +36,19 @@ it('a folder that is not a repo gets a stable path id', () => {
   expect(r.resolve(join(t, 'scratch'), 'personal')).toMatchObject({ name: 'scratch', tag: 'personal' });
   expect(r.resolve(undefined, 'personal')).toMatchObject({ name: 'unknown' });
 });
+
+it('a non-repo folder gets the same id on Windows and POSIX paths, case-insensitively', () => {
+  const r = new ProjectResolver(cfg());
+  const w = r.resolve('C:\\Users\\a\\Projects\\Demo', 'personal');
+  const x = r.resolve('/Users/b/Projects/demo', 'personal');
+  expect(w.id).toBe(x.id);
+  expect(w.name).toBe('Demo');
+});
+
+it('records excluded ids, never the unknown id', () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-'));
+  const r = new ProjectResolver(cfg());
+  const a = r.resolve(join(t, 'scratch'), 'excluded');
+  r.resolve(undefined, 'excluded');
+  expect(r.excludedIds()).toEqual([a.id]);
+});

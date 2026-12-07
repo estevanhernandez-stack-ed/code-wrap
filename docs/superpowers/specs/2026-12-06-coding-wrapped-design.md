@@ -23,7 +23,6 @@ A 2026 report has to exist by 2026-12-31. If the date is at risk, cut in this or
 1. The ffmpeg video path (the browser path stays).
 2. The 626 dashboard reader and card 12.
 3. The Sanduhr reader and card 9.
-4. The multi-machine merge (Este runs it per machine and picks the bigger one).
 
 Fallback, already logged: ship Este's report first, generalize after.
 
@@ -191,7 +190,7 @@ archetype module beside each rule.
 - Every source and every repo carries a tag: `personal` (default), `work` or `excluded`. Tags are set
   per config folder and per repo in `config.json`, or in the `sources` command.
 - `work` counts toward every total. Its project names are replaced by "a work project" in the JSON
-  itself, at crunch time, so no later step can reveal them.
+  itself, at collect time and again at crunch, so no later step can reveal them.
 - `excluded` is dropped at read time and never enters the events file.
 - **Export review:** before any image or video export, a review screen lists every name about to
   appear. Personal project names are hidden by default and can be revealed one at a time. Work names
@@ -225,7 +224,19 @@ ffmpeg present.
 
 `collect` on each machine writes an events file. `merge` concatenates them and dedupes: commits by
 SHA, tags by project and name, turns by agent, session and timestamp. Hours, streaks and busiest days
-are computed after the merge, so a day split across machines counts once. Files move by hand.
+are computed after the merge, so a day split across machines counts once.
+
+Files move by hand (a USB stick, a synced folder); nothing is uploaded. `merge` takes files or
+folders, and a folder contributes every `events-*.json` directly inside it. Each machine can be
+labelled with `--host`, so a machine named after a person is relabelled before its file moves.
+
+Work project names are replaced by "a work project" when `collect` writes the file, so an employer's
+repo names never travel. The ids of excluded projects travel in the file as 12-hex hashes (never
+names or paths), and `merge` drops those projects' events from every file. When two machines tag the
+same project differently, the strongest tag wins (excluded, then work, then personal) on every
+event. A folder that is not a repo gets an id from its folder name alone, so the same folder on two
+machines is one project; two unrelated folders with the same name also merge, and that cost is
+accepted.
 
 ## Errors
 

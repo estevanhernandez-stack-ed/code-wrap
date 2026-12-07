@@ -1,15 +1,19 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { basename, dirname, resolve } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import type { ProjectRef, Tag } from './types.js';
-import { type Config, strongest, norm, folderTagFor, repoTagFor } from './config.js';
+import { type Config, strongest, folderTagFor, repoTagFor } from './config.js';
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 12);
+const baseOf = (p: string) => p.split(/[\\/]+/).filter(Boolean).pop() ?? '';
+// A Windows drive path cannot be local on a POSIX machine; resolve() would graft it onto the cwd.
+const foreignPath = (p: string) => sep === '/' && /^[a-zA-Z]:[\\/]/.test(p);
 
 export class ProjectResolver {
   private byCwd = new Map<string, { id: string; name: string; root?: string }>();
   private roots = new Set<string>();
+  private excluded = new Set<string>();
   constructor(private cfg: Config) {}
 
   private findRoot(cwd: string): string | undefined {
@@ -25,7 +29,7 @@ export class ProjectResolver {
   private identify(cwd: string) {
     const hit = this.byCwd.get(cwd);
     if (hit) return hit;
-    const root = this.findRoot(cwd);
+    const root = foreignPath(cwd) ? undefined : this.findRoot(cwd);
     let out: { id: string; name: string; root?: string };
     if (root) {
       let first = '';
@@ -33,10 +37,10 @@ export class ProjectResolver {
         first = execFileSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
           .trim().split('\n').sort()[0] ?? '';
       } catch { /* empty repo */ }
-      out = { id: hash(first ? `root:${first}` : `path:${norm(root)}`), name: basename(root), root };
+      out = { id: hash(first ? `root:${first}` : `dir:${baseOf(root).toLowerCase()}`), name: baseOf(root), root };
       this.roots.add(root);
     } else {
-      out = { id: hash(`path:${norm(cwd)}`), name: basename(resolve(cwd)) };
+      out = { id: hash(`dir:${baseOf(cwd).toLowerCase()}`), name: baseOf(cwd) };
     }
     this.byCwd.set(cwd, out);
     return out;
@@ -45,9 +49,12 @@ export class ProjectResolver {
   resolve(cwd: string | undefined, sourceTag: Tag): ProjectRef {
     if (!cwd) return { id: hash('unknown'), name: 'unknown', tag: strongest(sourceTag) };
     const p = this.identify(cwd);
-    return { id: p.id, name: p.name, tag: strongest(sourceTag, folderTagFor(this.cfg, cwd), repoTagFor(this.cfg, p.name, p.root)) };
+    const tag = strongest(sourceTag, folderTagFor(this.cfg, cwd), repoTagFor(this.cfg, p.name, p.root));
+    if (tag === 'excluded') this.excluded.add(p.id);
+    return { id: p.id, name: p.name, tag };
   }
 
+  excludedIds(): string[] { return [...this.excluded]; }
   repoRoots(): string[] { return [...this.roots]; }
   addRoot(root: string) { this.roots.add(resolve(root)); }
 }

@@ -32,4 +32,5 @@ export interface EventsFile {
   generatedAt: string;
   sources: SourceStatus[];
   events: Event[];
+  excluded: string[];   // project ids (12-hex hashes) tagged excluded on this surface; never names or paths
 }
