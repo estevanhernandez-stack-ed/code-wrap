@@ -1,11 +1,13 @@
-import { it, expect } from 'vitest';
-import { mkdtempSync, cpSync } from 'node:fs';
+import { it, expect, describe } from 'vitest';
+import { mkdtempSync, cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { collect } from '../src/collect.js';
 import { mergeEvents } from '../src/merge.js';
 import { makeRepo, lines } from './helpers/gitrepo.js';
 import type { Config } from '../src/config.js';
+import type { EventsFile } from '../src/types.js';
+import { crunchFile } from '../src/cli.js';
 
 const cfg = (roots: string[], over: Partial<Config> = {}): Config =>
   ({ roots, configDirs: [], emails: ['me@example.com'], tags: { folders: {}, repos: {} }, ...over });
@@ -71,4 +73,46 @@ it('hashes work-tagged git tag names at collect', async () => {
 it('host label is lowercased and reduced to [a-z0-9-]', async () => {
   const f = await collect({ year: 2026, tz: 'UTC', cfg: cfg([]), homes: empty, extraReaders: [], host: "Este's  MacBook_Pro" });
   expect(f.host).toBe('este-s-macbook-pro');
+});
+
+// I-1: a cwd-less event must not share one project id across tenants.
+describe('cwd-less events stay in their own tenant', () => {
+  const home = (base: string, name: string, session: string) => {
+    const d = join(base, name);
+    mkdirSync(join(d, 'projects', 'x'), { recursive: true });
+    writeFileSync(join(d, 'projects', 'x', `${session}.jsonl`), JSON.stringify({ type: 'user', timestamp: '2026-04-02T10:00:00Z',
+      sessionId: session, message: { role: 'user', content: 'invented prompt' } }) + '\n');
+    return d;
+  };
+  const setup = () => {
+    const t = mkdtempSync(join(tmpdir(), 'cw-nocwd-'));
+    const w = home(t, 'w', 'sess-w'), p = home(t, 'p', 'sess-p');
+    const c = cfg([], { homes: { [w]: 'work', [p]: 'personal' } });
+    const run = (dirs: { path: string; tag: 'work' | 'personal'; label: string }[], host: string) =>
+      collect({ year: 2026, tz: 'UTC', cfg: c, homes: { claude: dirs, codex: [], antigravity: null }, extraReaders: [], host });
+    return { t, w: { path: w, tag: 'work' as const, label: 'w' }, p: { path: p, tag: 'personal' as const, label: 'p' }, run };
+  };
+  const tagOf = (f: EventsFile, session: string) =>
+    f.events.filter((e) => e.kind === 'turn' && e.session === session).map((e) => ('project' in e ? e.project.tag : ''));
+
+  it('after collect, the personal home keeps its cwd-less event personal', async () => {
+    const { w, p, run } = setup();
+    const f = await run([w, p], 'one');
+    expect(tagOf(f, 'sess-p')).toEqual(['personal']);
+    expect(tagOf(f, 'sess-w')).toEqual(['work']);
+  });
+
+  it('after merging two files the same holds, and --scope personal keeps it', async () => {
+    const { t, w, p, run } = setup();
+    const a = await run([w], 'a'), b = await run([p], 'b');
+    expect(a.wall && b.wall).toBe(true);
+    const m = mergeEvents([a, b]);
+    expect(tagOf(m, 'sess-p')).toEqual(['personal']);
+    const pa = join(t, 'events-a-2026.json'), pb = join(t, 'events-b-2026.json');
+    writeFileSync(pa, JSON.stringify(a)); writeFileSync(pb, JSON.stringify(b));
+    let prompts = -1;
+    crunchFile([pa, pb], { tz: 'UTC', namesPaths: null, workNamesPaths: null, iconsPath: null, scope: 'personal',
+      out: join(t, 'p.json'), onMetrics: (mm) => { prompts = mm.prompts; } });
+    expect(prompts).toBe(1);
+  });
 });

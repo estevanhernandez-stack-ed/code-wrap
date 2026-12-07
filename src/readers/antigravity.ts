@@ -50,7 +50,7 @@ export async function* readAntigravity(home: string | undefined, year: number, t
     const file = join(home, 'brain', conv, '.system_generated', 'logs', 'transcript.jsonl');
     if (!existsSync(file)) continue;
     try {
-      const project = projects.resolve(ws.get(conv), sourceTag);
+      const project = projects.resolve(ws.get(conv), sourceTag, 'antigravity');
       if (project.tag === 'excluded') { readable++; continue; }
       let n = 0;
       for await (const d of readJsonl(file, counter)) {

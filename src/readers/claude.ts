@@ -81,7 +81,7 @@ export async function* readClaude(dirs: ClaudeDir[], year: number, tz: string, p
           const at = validIso(str(d, 'timestamp'));
           if (!at || !inYear(at, year, tz)) continue;
           const session = str(d, 'sessionId') ?? basename(file, '.jsonl');
-          const project = projects.resolve(str(d, 'cwd'), dir.tag);
+          const project = projects.resolve(str(d, 'cwd'), dir.tag, 'claude');
           if (project.tag === 'excluded') continue;
           const msg = obj(d, 'message');
           const base = { agent: 'claude' as const, session, at, project };

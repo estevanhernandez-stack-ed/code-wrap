@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, resolve, sep } from 'node:path';
-import type { ProjectRef, Tag } from './types.js';
+import type { AgentId, ProjectRef, Tag } from './types.js';
 import { type Config, strongest, folderTagFor, repoTagFor } from './config.js';
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 12);
@@ -56,8 +56,13 @@ export class ProjectResolver {
     return this.cfg.defaultTag ?? 'personal';
   }
 
-  resolve(cwd: string | undefined, sourceTag?: Tag): ProjectRef {
-    if (!cwd) { const id = hash('unknown'); return { id, name: 'unknown', tag: this.tagOf(id, [sourceTag]) }; }
+  resolve(cwd: string | undefined, sourceTag?: Tag, agent?: AgentId): ProjectRef {
+    // With no cwd there is no project to find. The stand-in id is scoped by agent and source tag, so a cwd-less
+    // line from a work home never makes a personal home's cwd-less lines work (one shared id would).
+    if (!cwd) {
+      const id = hash(`unknown:${agent ?? 'any'}:${sourceTag ?? 'default'}`);
+      return { id, name: 'unknown', tag: this.tagOf(id, [sourceTag]) };
+    }
     const p = this.identify(cwd);
     const tag = this.tagOf(p.id, [sourceTag, folderTagFor(this.cfg, cwd), repoTagFor(this.cfg, p.name, p.root)]);
     if (tag === 'excluded') this.excluded.add(p.id);
