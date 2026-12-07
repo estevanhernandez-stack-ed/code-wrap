@@ -27,6 +27,7 @@ const withExtras = (page: Page) => page.route('**/wrapped.json', async (route) =
   card.data.top = [row('aaa', 'lantern', 'personal', 120), row('bbb', 'Harbor Notes', 'personal', 90),
     row('ccc', 'a work project', 'work', 60), row('ddd', 'Project Amber Falcon', 'personal', 41)];
   r.names = ['lantern', 'Harbor Notes', 'Project Amber Falcon'];
+  r.standIns = ['Project Amber Falcon'];
   r.projectIcons = { aaa: REAL };
   const at = r.cards.findIndex((c: any) => c.id === 'archetype');
   r.cards.splice(at, 0, { id: 'decisions', act: 'what', narration: '', data: { count: 87, picks: [
@@ -90,6 +91,7 @@ test('the review lists real names only; stand-ins pass through, and an empty lis
   await page.route('**/wrapped.json', async (route) => {
     const r = await (await route.fetch()).json();
     r.names = ['Project Amber Falcon'];
+    r.standIns = ['Project Amber Falcon'];
     await route.fulfill({ json: r });
   });
   await page.reload();
@@ -174,9 +176,9 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     while ((await page.locator('#stage .card').getAttribute('data-card')) !== 'projects') await page.click('#next');
     await page.click('#export');
-    // The preview is built under the same <html data-theme>, so the theme is the one on screen.
-    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme);
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#review-export-card')]);
+    // The off-screen card the export rendered resolved its theme from an ancestor [data-theme], not from a default.
+    expect(await page.evaluate(() => (window as any).__lastExportTheme)).toBe(theme);
     const png = await bytes(dl);
     expect(dims(png)).toEqual([1080, 1920]);
     mkdirSync(EYEBALL, { recursive: true });
@@ -185,3 +187,44 @@ for (const theme of ['dark', 'light'] as const) {
     expect(png.length).toBeGreaterThan(20_000);
   });
 }
+
+test('Export this card exports the card that was on screen when Export was pressed, even after arrows', async ({ page }) => {
+  await withTheme(page, 'dark');
+  await withExtras(page);
+  await page.goto('/');
+  await ready(page);
+  while ((await page.locator('#stage .card').getAttribute('data-card')) !== 'decisions') await page.click('#next');
+  const ids: string[] = await page.evaluate(() => (window as any).__report.cards.map((c: any) => c.id));
+  const at = ids.indexOf('decisions');
+  await page.click('#export');
+  // Arrow keys move the decision radio group; they must not move the player behind the dialog.
+  await page.locator('#review input[type=radio]').first().focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#stage .card')).toHaveAttribute('data-card', 'decisions');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#review-export-card')]);
+  expect(dl.suggestedFilename()).toBe(`coding-wrapped-2026-${String(at + 1).padStart(2, '0')}-decisions.png`);
+});
+
+test('a real name shaped like a pseudonym is listed and exported as an alias', async ({ page }) => {
+  await withTheme(page, 'dark');
+  await page.route('**/wrapped.json', async (route) => {
+    const r = await (await route.fetch()).json();
+    const card = r.cards.find((c: any) => c.id === 'projects');
+    card.data.top[0].project.name = 'Project Phoenix Rising';
+    r.names = ['Project Phoenix Rising', 'Project Amber Falcon'];
+    r.standIns = ['Project Amber Falcon'];
+    await route.fulfill({ json: r });
+  });
+  await page.goto('/');
+  await ready(page);
+  await page.click('#export');
+  await expect(page.locator('#review ul li')).toHaveText(['Project Phoenix Rising']);
+  const html = await preview(page, 'projects');
+  expect(html).not.toContain('Phoenix');
+  expect(html).toContain('Project A<');
+  await page.locator('#review ul li input').check();
+  expect(await preview(page, 'projects')).toContain('Project Phoenix Rising');
+});

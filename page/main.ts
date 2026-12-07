@@ -50,15 +50,17 @@ export function startPlayer(r: WrappedReport, stage: HTMLElement) {
   $('theme').onclick = () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
   const exportBtn = $<HTMLButtonElement>('export');
   exportBtn.onclick = async () => {
-    const res = await openReview(r, i);
+    const at = i;   // the player must not drift under the dialog
+    const res = await openReview(r, at);
     if (!res) return;
     exportBtn.disabled = true;
     exportBtn.textContent = 'Exporting';
-    try { await (res.action === 'card' ? exportOne(res, i) : exportAll(res)); }
+    try { await (res.action === 'card' ? exportOne(res, at) : exportAll(res)); }
     catch { exportBtn.textContent = 'Export failed'; await new Promise((ok) => setTimeout(ok, 2500)); }
     finally { exportBtn.disabled = false; exportBtn.textContent = 'Export'; }
   };
   addEventListener('keydown', (e) => {
+    if ((document.getElementById('review') as HTMLDialogElement | null)?.open) return;   // arrows belong to the dialog
     if (e.key === 'ArrowRight') $('next').click();
     if (e.key === 'ArrowLeft') $('prev').click();
   });

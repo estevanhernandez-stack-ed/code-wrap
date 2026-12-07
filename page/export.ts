@@ -15,6 +15,9 @@ export async function cardPng(card: Card, names: NameMap, r: Pick<WrappedReport,
   const el = renderCard(card, names, r.year, sourcesLine(r), pos, icons);
   host.append(el);
   document.body.append(host);
+  // Test hook, same gate as __exportPreview: which theme the off-screen card actually resolves to.
+  if (location.hostname === '127.0.0.1')
+    (window as unknown as { __lastExportTheme?: string | null }).__lastExportTheme = el.closest('[data-theme]')?.getAttribute('data-theme') ?? null;
   try {
     await document.fonts.ready;
     const b = await toBlob(el, { width: 1080, height: 1920, pixelRatio: 1, cacheBust: true });

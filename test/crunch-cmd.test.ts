@@ -77,3 +77,18 @@ it('needs an input', async () => {
   const lines: string[] = [];
   expect(await main(['crunch'], (s) => lines.push(s))).toBe(2);
 });
+
+it('fills standIns with the names still shown as pseudonyms, not real or unmasked names', () => {
+  const d = mk();
+  const ev = join(d, 'events.json');
+  const stand = pseudonym('s1');
+  writeFileSync(ev, JSON.stringify(file([
+    ...turns({ id: 's1', name: stand, tag: 'personal' }),
+    ...turns({ id: 'r1', name: 'plain-real', tag: 'personal' }),
+    ...turns({ id: 'u1', name: pseudonym('u1'), tag: 'personal' })])));
+  const m = join(d, 'n.json');
+  writeFileSync(m, JSON.stringify({ u1: 'unmasked-name' }));
+  const r = JSON.parse(readFileSync(crunchFile(ev, { out: join(d, 'a.json'), tz: 'UTC', namesPaths: [m] }), 'utf8'));
+  expect(r.names).toEqual(expect.arrayContaining([stand, 'plain-real', 'unmasked-name']));
+  expect(r.standIns).toEqual([stand]);
+});

@@ -121,6 +121,7 @@ function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: stri
   const names: Record<string, string> = {};
   for (const p of paths) Object.assign(names, readNameMap(p));
   const standIn = new Set<string>();
+  const standInNames = new Set<string>();
   const unmasked = new Set<string>();   // personal ids whose real name came from a names map
   const workIds = new Set<string>();
   const events = f.events.filter(inY).map((e): Event => {
@@ -129,11 +130,12 @@ function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: stri
     const real = names[e.project.id];
     if (real !== undefined) unmasked.add(e.project.id);
     if (real !== undefined) return { ...e, project: { ...e.project, name: real } } as Event;
-    if (isPseudonym(e.project.name)) standIn.add(e.project.id);
+    if (isPseudonym(e.project.name)) { standIn.add(e.project.id); standInNames.add(e.project.name); }
     return e;
   });
   const clean: EventsFile = { ...f, events };
   const r = buildReport(computeMetrics(clean, tz));
+  r.standIns = r.names.filter((n) => standInNames.has(n));
   r.projectIcons = embedIcons(r, unmasked, workIds, o.iconsPath);
   if (o.decisionsPath) r.decisionTitles = readDecisionTitles(o.decisionsPath, f.year, tz, o.cfg ?? loadConfig());
   const path = o.out ?? `wrapped-${f.year}.json`;

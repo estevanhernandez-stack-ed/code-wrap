@@ -1,5 +1,5 @@
 import type { Card, WrappedReport } from '../src/crunch/types.js';
-import { isStandIn, renderCard, sourcesLine, type NameMap, type ProjectIcons } from './cards.js';
+import { renderCard, sourcesLine, type NameMap, type ProjectIcons } from './cards.js';
 
 export interface ReviewResult {
   names: NameMap;                 // hidden names become "Project A", "Project B"...
@@ -8,10 +8,14 @@ export interface ReviewResult {
   action: 'all' | 'card';
 }
 
-/** Real names the review lists: stand-ins from crunch are already hidden, so they are neither listed nor aliased. */
-export const listedNames = (r: Pick<WrappedReport, 'names'>) => r.names.filter((n) => !isStandIn(n));
+/** Real names the review lists. Crunch records which names are still pseudonyms (standIns); those are already
+ *  hidden, so they are neither listed nor aliased. An older report without the field lists every name. */
+export const listedNames = (r: Pick<WrappedReport, 'names' | 'standIns'>) => {
+  const masked = new Set(r.standIns ?? []);
+  return r.names.filter((n) => !masked.has(n));
+};
 
-export function nameMap(r: Pick<WrappedReport, 'names'>, revealed: ReadonlySet<string>): NameMap {
+export function nameMap(r: Pick<WrappedReport, 'names' | 'standIns'>, revealed: ReadonlySet<string>): NameMap {
   const alias = new Map(listedNames(r).map((n, i) =>
     [n, `Project ${String.fromCharCode(65 + (i % 26))}${i >= 26 ? Math.floor(i / 26) : ''}`]));
   return (name) => (revealed.has(name) || !alias.has(name) ? name : alias.get(name)!);
