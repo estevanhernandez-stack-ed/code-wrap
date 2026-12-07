@@ -1,6 +1,6 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { Tag } from './types.js';
 
 export interface Config {
@@ -13,6 +13,7 @@ export interface Config {
   defaultTag?: 'personal' | 'work';  // tag for projects with no explicit tag (work laptop: 'work')
   homes?: Record<string, Tag>;     // agent config home path -> tenant tag: the tenant wall
   keepWorkNames?: boolean;         // true: write real work project names to work-names.json on this machine
+  relativeKeys?: string[];         // path keys and paths that were relative in the file, as written; `sources` warns
 }
 
 const isTag = (v: unknown): v is Tag => v === 'personal' || v === 'work' || v === 'excluded';
@@ -26,21 +27,58 @@ function parseHomes(raw: unknown): Record<string, Tag> | undefined {
 
 export const configPath = () => join(homedir(), '.coding-wrapped', 'config.json');
 
+/** A config file that exists but cannot be parsed. The message names the user's own config path, for their terminal. */
+export class ConfigError extends Error {}
+
+/** A repo key with a separator or a drive is a path; anything else is a repo or project name. */
+export const isPathKey = (k: string) => k.includes('/') || k.includes('\\') || /^[a-z]:/i.test(k);
+
+/** A leading `~` (bare, `~/` or `~\`) is the home folder. A path still relative after that resolves against the
+ *  config file's own folder, never the cwd, and is noted as written so `sources` can warn about it. */
+function expander(configDir: string, relative: string[]) {
+  return (p: string): string => {
+    if (p === '~') return homedir();
+    if (p.startsWith('~/') || p.startsWith('~\\')) return join(homedir(), ...p.slice(2).split(/[\\/]+/));
+    if (isAbsolute(p)) return p;   // as written; matching normalizes
+    if (/^[a-z]:[\\/]/i.test(p)) return p;   // a drive path on a POSIX machine is never local: left as written
+    if (!relative.includes(p)) relative.push(p);
+    return resolve(configDir, p);
+  };
+}
+
+/** Re-keys a path-keyed map; two keys that land on one path keep the stronger tag. */
+function rekey(m: Record<string, Tag>, f: (k: string) => string, only: (k: string) => boolean = () => true): Record<string, Tag> {
+  const out: Record<string, Tag> = {};
+  for (const [k, t] of Object.entries(m)) {
+    const nk = only(k) ? f(k) : k;
+    out[nk] = nk in out ? strongest(out[nk], t) : t;
+  }
+  return out;
+}
+
 export function loadConfig(path = configPath()): Config {
   const base: Config = { roots: [], configDirs: [], emails: [], tags: { folders: {}, repos: {} } };
   if (!existsSync(path)) return base;
-  const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<Config>;
-  return {
-    roots: (raw.roots ?? []).map((p) => resolve(p)),
-    configDirs: (raw.configDirs ?? []).map((p) => resolve(p)),
+  let raw: Partial<Config>;
+  try { raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<Config>; }
+  catch (e) { throw new ConfigError(`Could not read ${path}: ${(e as Error).message}`); }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ConfigError(`Could not read ${path}: not a JSON object`);
+  const relative: string[] = [];
+  const x = expander(dirname(resolve(path)), relative);
+  const homes = parseHomes(raw.homes);
+  const out: Config = {
+    roots: (raw.roots ?? []).map((p) => resolve(x(p))),
+    configDirs: (raw.configDirs ?? []).map((p) => resolve(x(p))),
     emails: (raw.emails ?? []).map((e) => e.toLowerCase()),
-    tags: { folders: raw.tags?.folders ?? {}, repos: raw.tags?.repos ?? {} },
-    decisionsFile: raw.decisionsFile,
+    tags: { folders: rekey(raw.tags?.folders ?? {}, x), repos: rekey(raw.tags?.repos ?? {}, x, isPathKey) },
+    decisionsFile: raw.decisionsFile === undefined ? undefined : x(raw.decisionsFile),
     maskNames: raw.maskNames === false ? false : undefined,
     defaultTag: raw.defaultTag === 'work' || raw.defaultTag === 'personal' ? raw.defaultTag : undefined,
-    homes: parseHomes(raw.homes),
+    homes: homes && rekey(homes, x),
     keepWorkNames: raw.keepWorkNames === true ? true : undefined,
   };
+  if (relative.length) out.relativeKeys = relative;
+  return out;
 }
 
 const RANK: Record<Tag, number> = { personal: 0, work: 1, excluded: 2 };
@@ -62,11 +100,10 @@ export function folderTagFor(cfg: Config, path: string): Tag | undefined {
 export function repoTagFor(cfg: Config, name: string, root: string | undefined): Tag | undefined {
   const nr = root ? norm(root) : undefined;
   const ln = name.toLowerCase();
-  const isPath = (k: string) => k.includes('/') || k.includes('\\') || /^[a-z]:/i.test(k);
   const hits: Tag[] = [];
   for (const [k, tag] of Object.entries(cfg.tags.repos)) {
     // A key that is not a path is a repo or project name: case-insensitive.
-    if ((!isPath(k) && k.toLowerCase() === ln) || k === name || (nr !== undefined && norm(k) === nr)) hits.push(tag);
+    if ((!isPathKey(k) && k.toLowerCase() === ln) || k === name || (nr !== undefined && norm(k) === nr)) hits.push(tag);
   }
   return hits.length ? strongest(...hits) : undefined;
 }

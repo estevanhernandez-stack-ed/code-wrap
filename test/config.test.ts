@@ -1,10 +1,12 @@
-import { it, expect } from 'vitest';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { it, expect, describe, beforeEach, afterEach, vi } from 'vitest';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { loadConfig, strongest, folderTagFor, repoTagFor, type Config } from '../src/config.js';
 import { makeRepo } from './helpers/gitrepo.js';
 import { ProjectResolver } from '../src/project.js';
+import { collect } from '../src/collect.js';
+import { main } from '../src/cli.js';
 
 const cfg = (tags: Config['tags']): Config => ({ roots: [], configDirs: [], emails: [], tags });
 const root = join(tmpdir(), 'cwtest');
@@ -68,4 +70,54 @@ it('repo-name keys match the name case-insensitively; path keys are unaffected',
   const pk = cfg({ folders: {}, repos: { [join(root, 'Repo-One')]: 'work' } });
   expect(repoTagFor(pk, 'repo-one', join(root, 'elsewhere'))).toBeUndefined();
   expect(repoTagFor(pk, 'x', join(root, 'repo-one'))).toBe('work');
+});
+
+// I-3: `~` expands to the home folder, and a relative path resolves against the config file's own folder.
+describe('config paths: ~ and relative keys', () => {
+  let home: string;
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'cw-tilde-'));
+    vi.stubEnv('HOME', home); vi.stubEnv('USERPROFILE', home); vi.stubEnv('LOCALAPPDATA', join(home, 'local'));
+    vi.stubEnv('CLAUDE_CONFIG_DIR', ''); vi.stubEnv('CODEX_HOME', '');
+    mkdirSync(join(home, '.coding-wrapped'));
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+  const writeCfg = (o: object) => { const p = join(home, '.coding-wrapped', 'config.json'); writeFileSync(p, JSON.stringify(o)); return p; };
+
+  it('"~/work/client": "work" tags a repo under it as work', () => {
+    const repo = makeRepo(join(home, 'work', 'client', 'site'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': 'x\n' } }]);
+    const c = loadConfig(writeCfg({ tags: { folders: { '~/work/client': 'work' }, repos: { '~\\work\\client\\site': 'work' } } }));
+    expect(new ProjectResolver(c).resolve(repo, 'personal').tag).toBe('work');
+    expect(folderTagFor(c, repo)).toBe('work');
+    expect(repoTagFor(c, 'site', repo)).toBe('work');
+    expect(c.relativeKeys).toBeUndefined();
+  });
+
+  it('expands ~ in roots, configDirs, decisionsFile and a bare ~', () => {
+    const c = loadConfig(writeCfg({ roots: ['~/code', '~'], configDirs: ['~/.claude-two'], decisionsFile: '~/d.json' }));
+    expect(c.roots).toEqual([join(home, 'code'), home]);
+    expect(c.configDirs).toEqual([join(home, '.claude-two')]);
+    expect(c.decisionsFile).toBe(join(home, 'd.json'));
+  });
+
+  it('homes with a ~ key walls', async () => {
+    const d = join(home, '.claude-work');
+    mkdirSync(join(d, 'projects'), { recursive: true });
+    const c = loadConfig(writeCfg({ emails: ['me@example.com'], homes: { '~/.claude-work': 'work' } }));
+    const f = await collect({ year: 2026, tz: 'UTC', cfg: c, extraReaders: [],
+      homes: { claude: [{ path: d, tag: undefined, label: 'w' }], codex: [], antigravity: null } });
+    expect(f.wall).toBe(true);
+  });
+
+  it('a relative key resolves against the config folder, and sources warns naming the key as written', async () => {
+    const c = loadConfig(writeCfg({ emails: ['me@example.com'], tags: { folders: { 'clients/acme-like': 'work' }, repos: {} } }));
+    expect(folderTagFor(c, join(home, '.coding-wrapped', 'clients', 'acme-like', 'x'))).toBe('work');
+    expect(folderTagFor(c, join(process.cwd(), 'clients', 'acme-like', 'x'))).toBeUndefined();
+    expect(c.relativeKeys).toEqual(['clients/acme-like']);
+    const out: string[] = [];
+    expect(await main(['sources', '--year', '2026', '--no-icons'], (s) => out.push(s))).toBe(0);
+    const warn = out.filter((l) => l.includes('clients/acme-like'));
+    expect(warn).toHaveLength(1);
+    expect(warn[0]).toMatch(/relative/);
+  });
 });

@@ -11,7 +11,7 @@ import { computeMetrics } from './crunch/metrics.js';
 import { buildReport } from './crunch/report.js';
 import { inYear } from './crunch/time.js';
 import { isPseudonym } from './pseudonym.js';
-import { loadConfig, type Config } from './config.js';
+import { loadConfig, ConfigError, type Config } from './config.js';
 import { readDecisionTitles } from './readers/decisions.js';
 import { namesPath, iconsPath, workNamesPath, readNameMap, readIconMap } from './names.js';
 import { iconDataUrl, insideRoot } from './icons.js';
@@ -60,7 +60,15 @@ export type Command = (rest: string[], v: CliValues, p: Print) => Promise<number
 export const commands: Record<string, Command> = {};
 
 const tzNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const yearOf = (v: CliValues) => Number(v.year ?? new Date().getFullYear());
+/** The CLI's one clock, a seam for tests. */
+export const clock = { now: (): Date => new Date() };
+const yearOf = (v: CliValues) => Number(v.year ?? clock.now().getFullYear());
+/** Before Jan 15 with no --year, the default year has barely started: point at last year once, after crunch. */
+const earlyYearHint = (v: CliValues, year: number, print: Print) => {
+  const now = clock.now();
+  if (v.year !== undefined || year !== now.getFullYear() || now.getMonth() !== 0 || now.getDate() >= 15) return;
+  print(`Early in the year? Pass --year ${year - 1} for last year's Wrapped.`);
+};
 const list = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
 // One place that turns flags into CollectOptions, shared by collect, sources and run.
 const configFor = (v: CliValues): Config => {
@@ -77,10 +85,14 @@ export const collectOpts = (v: CliValues) => {
 };
 
 commands.collect = async (_rest, v, print) => {
-  const f = await collect(collectOpts(v));
+  const o = collectOpts(v);
+  const f = await collect(o);
   const out = (v.out as string) ?? `events-${f.host}-${f.year}.json`;
   writeFileSync(out, JSON.stringify(f));
-  print(`Wrote ${out}: ${f.events.length} events. Project names are masked; real names stay in ~/.coding-wrapped/names.json. It still holds times; keep it to yourself. Change the machine label with --host.`);
+  // The same rule collect masks by: --keep-names or maskNames false keeps real personal names in the file.
+  print(o.keepNames || o.cfg.maskNames === false
+    ? `Wrote ${out}: ${f.events.length} events. Personal project names are not masked: this file holds your real personal project names. Work names stay masked. Move it with care and keep it to yourself. Change the machine label with --host.`
+    : `Wrote ${out}: ${f.events.length} events. Project names are masked; real names stay in ~/.coding-wrapped/names.json. It still holds times; keep it to yourself. Change the machine label with --host.`);
   return 0;
 };
 commands.merge = async (rest, v, print) => {
@@ -95,8 +107,8 @@ commands.merge = async (rest, v, print) => {
 export interface CrunchOpts { out?: string; tz?: string; namesPaths?: string[] | null; decisionsPath?: string; cfg?: Config;
   iconsPath?: string | null;      // local icons map; unset or null = no icons
   scope?: Scope;                  // default 'all'; personal and work need a tenant wall in every input
-  workNamesPaths?: string[] | null;
-  onMetrics?: (m: Metrics) => void }   // hidden hook for --debug-archetypes   // work names maps, read for --scope work only; unset = this machine's work-names.json
+  workNamesPaths?: string[] | null;   // work names maps, read for --scope work only; unset = this machine's work-names.json
+  onMetrics?: (m: Metrics) => void }   // hidden hook for --debug-archetypes
 
 export class WallError extends Error {}
 export const WALL_MESSAGE = 'A split report needs a tenant wall: tag every agent home as work or personal in config `homes`. Run `coding-wrapped sources` to see which are untagged.';
@@ -145,7 +157,7 @@ function embedIcons(r: WrappedReport, unmasked: Set<string>, workIds: Set<string
   return out;
 }
 
-function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: string; standIns: number; icons: number } {
+function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: string; standIns: number; icons: number; year: number } {
   const files = loadEventsFiles(typeof inputs === 'string' ? [inputs] : inputs);
   if (!files.length) throw new Error('no events files found');
   const f = files.length === 1 ? { ...files[0], events: files[0].events.filter((e) => !('project' in e) || !(files[0].excluded ?? []).includes(e.project.id)) } : mergeEvents(files);
@@ -188,7 +200,7 @@ function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: stri
   if (o.decisionsPath && scope !== 'work') r.decisionTitles = readDecisionTitles(o.decisionsPath, f.year, tz, o.cfg ?? loadConfig());
   const path = o.out ?? reportName(f.year, scope);
   writeFileSync(path, JSON.stringify(r, null, 2));
-  return { path, standIns: standIn.size, icons: Object.keys(r.projectIcons).length };
+  return { path, standIns: standIn.size, icons: Object.keys(r.projectIcons).length, year: f.year };
 }
 
 export function crunchFile(inputs: string | string[], o: CrunchOpts = {}): string {
@@ -208,24 +220,31 @@ commands.crunch = async (rest, v, print) => {
     // Hidden flag, not in --help: every archetype's score for this year, to tune thresholds against a real year.
     onMetrics: v['debug-archetypes'] === true ? (m) => { for (const [name, score] of ARCHETYPES.map((a) => [a.name, a.score(m)] as const)) print(`${name.padEnd(24)} ${score.toFixed(3)}`); } : undefined }); }
   catch (e) { if (e instanceof WallError) { print(e.message); return 2; } throw e; }
-  const { path, standIns, icons } = done;
+  const { path, standIns, icons, year } = done;
   print(`Wrote ${path}`);
   if (icons) print(`${icons} ${icons === 1 ? 'icon' : 'icons'} found`);
   if (standIns) print(`${standIns} ${standIns === 1 ? 'project shows' : 'projects show'} a stand-in name. Pass --names <file> from the machine that saw them to show real names.`);
+  earlyYearHint(v, year, print);
   return 0;
 };
+// Counts only: which roots were skipped is never printed.
+const vaultSkips = (s: SourceStatus) => s.rootsExcluded === undefined && s.rootsUnattributed === undefined ? ''
+  : `  (vault roots skipped: ${s.rootsExcluded ?? 0} from excluded homes, ${s.rootsUnattributed ?? 0} not matched to a home)`;
 commands.sources = async (_rest, v, print) => {
   let stats = { defaulted: 0, defaultTag: 'personal' as string };
   let wall = { wall: false, untaggedHomes: [] as string[], keepWorkNames: false };
-  const f = await collect({ ...collectOpts(v), namesPath: null, workNamesPath: null, iconsPath: null, onStats: (s) => { stats = s; }, onWall: (w) => { wall = w; } });
+  const opts = collectOpts(v);
+  const f = await collect({ ...opts, namesPath: null, workNamesPath: null, iconsPath: null, onStats: (s) => { stats = s; }, onWall: (w) => { wall = w; } });
   for (const s of f.sources)
-    print(`${s.name.padEnd(28)} ${s.status.padEnd(10)} ${String(s.events).padStart(8)} events  since ${s.earliest?.slice(0, 10) ?? '-'}${s.badLines ? `  (${s.badLines} unreadable lines)` : ''}`);
+    print(`${s.name.padEnd(28)} ${s.status.padEnd(10)} ${String(s.events).padStart(8)} events  since ${s.earliest?.slice(0, 10) ?? '-'}${s.badLines ? `  (${s.badLines} unreadable lines)` : ''}${vaultSkips(s)}`);
   if (stats.defaulted) print(`${stats.defaulted} projects have no tag and count as ${stats.defaultTag}. Tag them in config.json, or run collect with --work-surface on a work machine.`);
   // Homes by their last path segment only, never the full path.
   if (wall.wall) print('Tenant wall: proper. Every agent home found is tagged, so --scope personal and --scope work are available.');
   else if (wall.untaggedHomes.length) print(`Tenant wall: not set. Untagged homes: ${wall.untaggedHomes.join(', ')}. Add each to config.json as "homes": { "<full path of the home>": "work" } (or "personal" or "excluded").`);
   else print('Tenant wall: not set. No agent home was found on this machine, so there is nothing to wall.');
   if (wall.keepWorkNames) print('Work names kept on this machine, in ~/.coding-wrapped/work-names.json. They show only in a --scope work report.');
+  // The key as the user wrote it in their own config, never a discovered path.
+  for (const k of opts.cfg.relativeKeys ?? []) print(`Config: "${k}" is a relative path, so it is read from the config file's folder. Use a full path or start it with ~/.`);
   print('Tags and emails: ~/.coding-wrapped/config.json');
   return 0;
 };
@@ -271,6 +290,7 @@ commands.run = async (_rest, v, print) => {
       workNamesPaths: [workNamesPath(), ...list(v['work-names'])],
       decisionsPath: o.decisionsFile, cfg: o.cfg, iconsPath: o.iconsPath });
   } catch (e) { if (e instanceof WallError) { print(e.message); return 2; } throw e; }
+  earlyYearHint(v, o.year, print);
   return openReport(report, v, print);
 };
 
@@ -289,7 +309,8 @@ export async function main(argv: string[], print: Print = console.log): Promise<
   const [cmd = 'run', ...rest] = positionals;
   const fn = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
   if (!fn) { print(USAGE); return 2; }
-  return fn(rest, values, print);
+  try { return await fn(rest, values, print); }
+  catch (e) { if (e instanceof ConfigError) { print(e.message); return 2; } throw e; }
 }
 
 const isEntry = (): boolean => {

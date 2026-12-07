@@ -69,7 +69,7 @@ Your git email defaults to `git config --global user.email`. Set `emails` in con
 }
 ```
 
-Use full paths in `roots`, `configDirs`, `tags.folders` and `homes`: a `~` is not expanded. A key in `tags.repos` is a repo name or a full path. `coding-wrapped sources` prints what it found and where to edit.
+Paths in `roots`, `configDirs`, `decisionsFile`, `tags.folders` and `homes` may be full paths or start with `~/`, which means your home folder. A relative path is read from the folder that holds `config.json`, not from where you run the command, and `sources` prints a warning naming it. A key in `tags.repos` is a repo name, or a path when it has a slash in it (same rules). `coding-wrapped sources` prints what it found and where to edit.
 
 ## Employer work
 
@@ -92,7 +92,8 @@ If you want one report for your own year and another for work, tell it which age
 ```
 
 - A machine is walled when it has at least one agent folder and every agent folder on it is tagged. `sources` says which are untagged.
-- An excluded folder is never read.
+- An excluded folder is never read. Once any home is excluded, the Sanduhr vault is read only for roots matched to a home that is not excluded: a root that belongs to an excluded home or matches no home is skipped, and `sources` counts both.
+- The wall covers agent sessions. Repos you commit to outside any agent session still need folder or repo tags; `sources` shows how many projects defaulted.
 - `crunch --scope personal` and `crunch --scope work` need a wall in every input file. Without one the command stops and says how to fix it. The default is `--scope all`.
 - Split reports leave out Sanduhr vault usage, because the vault has no tenant. A personal report loses the long-memory card.
 - Split coverage starts at the earliest kept event.
