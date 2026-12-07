@@ -108,7 +108,8 @@ export function computeMetrics(f: EventsFile, tz: string): Metrics {
 
   // Through: last active local day, or Dec 31 when the run is after the year (no clock reads, stays pure)
   const jan1 = `${f.year}-01-01`;
-  const through = localParts(f.generatedAt, tz).year > f.year ? `${f.year}-12-31` : (sorted[sorted.length - 1] ?? jan1);
+  const genMs = Date.parse(f.generatedAt);
+  const through = !Number.isNaN(genMs) && localParts(genMs, tz).year > f.year ? `${f.year}-12-31` : (sorted[sorted.length - 1] ?? jan1);
 
   // Weekly
   const weeks = Math.floor((Date.parse(through) - Date.parse(jan1)) / (7 * 86_400_000)) + 1;

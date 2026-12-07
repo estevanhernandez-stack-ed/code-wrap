@@ -46,16 +46,16 @@ export function buildReport(raw: Metrics): WrappedReport {
     narration: agents.length ? `Your top agent was ${AGENT_NAME[agents[0][0] as keyof typeof AGENT_NAME]}.` : '' }, agents.length > 0);
   const models = Object.entries(m.modelTokens).sort((a, b) => b[1] - a[1]);
   add({ id: 'models', act: 'how', coverage, data: { tokens: Object.fromEntries(models) },
-    narration: `${models.length} models carried the year.` }, m.tokens > 0);
+    narration: `${models.length} ${models.length === 1 ? 'model' : 'models'} carried the year.` }, m.tokens > 0);
   add({ id: 'tokens', act: 'how', coverage, data: { tokens: m.tokens, novels: round1(m.tokens * 0.75 / 90_000),
     biggestSession: m.biggestSession, byMonth: m.tokensByMonth },
     narration: `${big(m.tokens)} tokens. That is ${round1(m.tokens * 0.75 / 90_000)} novels of text.` }, m.tokens > 0);
   add({ id: 'memory', act: 'how', data: { ...m.usageBackfill },
     narration: m.usageBackfill ? `Sanduhr kept the receipts back to ${fmtDay(m.usageBackfill.since)}.` : '' }, !!m.usageBackfill);
   add({ id: 'projects', act: 'what', coverage, data: { top: m.projects.slice(0, 5) },
-    narration: `${m.projects.length} projects. Here are your top five.` }, m.projects.length > 0);
+    narration: `${m.projects.length} projects. Here are your top ${Math.min(5, m.projects.length)}.` }, m.projects.length > 0);
   add({ id: 'takeover', act: 'what', coverage, data: { ...m.takeover },
-    narration: m.takeover ? `One project took over ${new Date(m.takeover.month + '-15').toLocaleDateString('en-US', { month: 'long' })}.` : '' }, !!m.takeover);
+    narration: m.takeover ? `One project took over ${new Date(m.takeover.month + '-15').toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' })}.` : '' }, !!m.takeover);
   add({ id: 'decisions', act: 'what', data: { ...m.decisions },
     narration: m.decisions ? `${m.decisions.count} decisions logged.` : '' }, !!m.decisions && m.decisions.count > 0);
   const arch = pickArchetype(m);

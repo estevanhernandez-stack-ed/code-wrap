@@ -56,3 +56,10 @@ it('through is the last active day, or Dec 31 once the run is after the year', (
   expect(after.weeklyHours.length).toBe(53);
   expect(after.weeklyHours.slice(10).every((h) => h === 0)).toBe(true);
 });
+
+it('an empty or unparseable generatedAt counts as not after the year', () => {
+  for (const g of ['', 'garbage']) {
+    const m = computeMetrics({ ...f, generatedAt: g }, 'UTC');
+    expect(m.through).toBe('2026-03-09');
+  }
+});

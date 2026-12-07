@@ -2,8 +2,13 @@
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { writeFileSync } from 'node:fs';
+import type { Event, EventsFile } from './types.js';
+import { computeMetrics } from './crunch/metrics.js';
+import { buildReport } from './crunch/report.js';
+import { inYear } from './crunch/time.js';
+import { isPseudonym } from './pseudonym.js';
 import { loadConfig } from './config.js';
-import { namesPath } from './names.js';
+import { namesPath, readNameMap } from './names.js';
 import { collect } from './collect.js';
 import { mergeEvents, loadEventsFiles } from './merge.js';
 
@@ -15,7 +20,7 @@ Commands:
   (none)            collect, crunch and open the report
   collect           write this machine's events file
   merge <files|dirs...>  merge events files (or folders of them) into one
-  crunch <file>     write wrapped-<year>.json from an events file
+  crunch <files|dirs...>  write wrapped-<year>.json from events files (or folders)
   open <file>       open the page for an existing report
   sources           list the sources found and their tags
 
@@ -24,6 +29,8 @@ Options:
   --root <dir>      extra folder to search for git repos (repeatable)
   --config-dir <d>  extra Claude Code config folder (repeatable)
   --out <file>      output file
+  --names <file>    crunch: names map from another machine (repeatable)
+  --tz <zone>       crunch: time zone (default: this machine's)
   --keep-names      collect: keep personal project names in the file (default: masked)
   --work-surface    collect: projects with no tag count as work on this machine
   --host <label>    name this machine in the events file (default: hostname)
@@ -63,6 +70,45 @@ commands.merge = async (rest, v, print) => {
   print(`Wrote ${out}: ${m.events.length} events from ${m.host}.`);
   return 0;
 };
+export interface CrunchOpts { out?: string; tz?: string; namesPaths?: string[] | null }
+
+function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: string; standIns: number } {
+  const files = loadEventsFiles(typeof inputs === 'string' ? [inputs] : inputs);
+  if (!files.length) throw new Error('no events files found');
+  const f = files.length === 1 ? files[0] : mergeEvents(files);
+  const tz = o.tz ?? tzNow();
+  const inY = (e: Event) => e.kind === 'usage-day' ? e.day.slice(0, 4) === String(f.year) : inYear(e.at, f.year, tz);
+  const paths = o.namesPaths === undefined ? [namesPath()] : o.namesPaths ?? [];
+  const names: Record<string, string> = {};
+  for (const p of paths) Object.assign(names, readNameMap(p));
+  const standIn = new Set<string>();
+  const events = f.events.filter(inY).map((e): Event => {
+    if (!('project' in e) || e.project.tag !== 'personal') return e;
+    const real = names[e.project.id];
+    if (real !== undefined) return { ...e, project: { ...e.project, name: real } } as Event;
+    if (isPseudonym(e.project.name)) standIn.add(e.project.id);
+    return e;
+  });
+  const clean: EventsFile = { ...f, events };
+  const r = buildReport(computeMetrics(clean, tz));
+  const path = o.out ?? `wrapped-${f.year}.json`;
+  writeFileSync(path, JSON.stringify(r, null, 2));
+  return { path, standIns: standIn.size };
+}
+
+export function crunchFile(inputs: string | string[], o: CrunchOpts = {}): string {
+  return crunchCore(inputs, o).path;
+}
+
+commands.crunch = async (rest, v, print) => {
+  if (!rest.length) { print('crunch needs an events file or folder'); return 2; }
+  const names = list(v.names);
+  const { path, standIns } = crunchCore(rest, { out: typeof v.out === 'string' ? v.out : undefined,
+    tz: typeof v.tz === 'string' ? v.tz : undefined, namesPaths: [namesPath(), ...names] });
+  print(`Wrote ${path}`);
+  if (standIns) print(`${standIns} projects show a stand-in name. Pass --names <file> from the machine that saw them to show real names.`);
+  return 0;
+};
 commands.sources = async (_rest, v, print) => {
   let stats = { defaulted: 0, defaultTag: 'personal' as string };
   const f = await collect({ ...opts(v), onStats: (s) => { stats = s; } });
@@ -80,6 +126,7 @@ export async function main(argv: string[], print: Print = console.log): Promise<
       year: { type: 'string' }, root: { type: 'string', multiple: true },
       'config-dir': { type: 'string', multiple: true }, out: { type: 'string' },
       decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'work-surface': { type: 'boolean' }, help: { type: 'boolean' },
+      names: { type: 'string', multiple: true }, tz: { type: 'string' },
     },
   });
   if (values.help) { print(USAGE); return 0; }

@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { buildReport } from '../src/crunch/report.js';
+import { buildReport, scrub } from '../src/crunch/report.js';
 import { computeMetrics } from '../src/crunch/metrics.js';
 import type { Event, EventsFile } from '../src/types.js';
 
@@ -40,4 +40,21 @@ it('busiest narration uses the whole day hours and never names a project', () =>
   const b = r.cards.find((c) => c.id === 'busiest');
   expect(b?.narration).toMatch(/^Your biggest day was \w+ \d+: [\d.]+ hours\.$/);
   expect(b?.narration).not.toContain('top project');
+});
+
+it('scrub hides a work project in every slot and keeps ids', () => {
+  const m = computeMetrics(f, 'UTC');
+  const w = { id: 'w', name: 'secret-client-portal', tag: 'work' as const };
+  const s = scrub({ ...m, projects: [{ project: w, hours: 1 }],
+    busiestDay: { day: '2026-06-01', hours: 1, commits: 0, topProject: w }, takeover: { project: w, month: '2026-06', share: 1 } });
+  expect(JSON.stringify(s)).not.toContain('secret-client-portal');
+  expect(s.projects[0].project).toEqual({ id: 'w', name: 'a work project', tag: 'work' });
+  expect(s.busiestDay?.topProject?.id).toBe('w');
+  expect(s.takeover?.project.id).toBe('w');
+});
+
+it('narration is singular for one model and counts the top projects', () => {
+  const r = buildReport(computeMetrics(f, 'UTC'));
+  expect(r.cards.find((c) => c.id === 'models')?.narration).toBe('1 model carried the year.');
+  expect(r.cards.find((c) => c.id === 'projects')?.narration).toBe('2 projects. Here are your top 2.');
 });
