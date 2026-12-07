@@ -10,7 +10,8 @@ import { readDecisions } from './readers/decisions.js';
 import { readGit, discoverRepos, defaultEmails } from './readers/git.js';
 import { WORK_NAME } from './types.js';
 import { pseudonym, maskTagName } from './pseudonym.js';
-import { writeNameMap } from './names.js';
+import { writeNameMap, writeIconMap } from './names.js';
+import { findIcon } from './icons.js';
 
 export interface CollectOptions {
   year: number; tz: string; cfg: Config; extraRoots?: string[]; extraConfigDirs?: string[]; host?: string;
@@ -18,6 +19,7 @@ export interface CollectOptions {
   keepNames?: boolean;            // CLI --keep-names: keep personal names in the file
   onStats?: (s: { defaulted: number; defaultTag: Tag }) => void;  // counts of untagged projects, no names
   namesPath?: string | null;      // where the local id -> real name map goes; unset or null = do not write
+  iconsPath?: string | null;      // where the local id -> icon file path map goes; unset or null = do not write
   homes?: { claude?: ClaudeDir[]; codex?: string[]; antigravity?: string | null };
   extraReaders?: ((ctx: { year: number; tz: string; projects: ProjectResolver; statuses: SourceStatus[] }) => AsyncGenerator<Event>)[];
 }
@@ -59,6 +61,19 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
     const drop = new Set(projects.excludedIds());
     for (const e of events) if ('project' in e && e.project.tag === 'work') drop.add(e.project.id);
     writeNameMap(real, o.namesPath, [...drop].filter((id) => !(id in real)));
+  }
+  if (o.iconsPath) {
+    // Icons follow names: personal projects with a repo root only, and work or excluded ids are dropped.
+    const found: Record<string, string> = {};
+    const gone: string[] = [];   // personal, but the icon file is no longer in the repo
+    for (const id of Object.keys(real)) {
+      const root = projects.rootOf(id);
+      const icon = root && findIcon(root);
+      if (icon) found[id] = icon; else gone.push(id);
+    }
+    const drop = new Set(projects.excludedIds());
+    for (const e of events) if ('project' in e && e.project.tag === 'work') drop.add(e.project.id);
+    writeIconMap(found, o.iconsPath, [...[...drop].filter((id) => !(id in real)), ...gone]);
   }
   o.onStats?.({ defaulted: projects.defaultedCount(), defaultTag: projects.defaultedTag() });
   return { version: 1, host: hostLabel(o.host ?? hostname()), year: o.year, generatedAt: new Date().toISOString(),

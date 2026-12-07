@@ -70,5 +70,5 @@ export function buildReport(raw: Metrics): WrappedReport {
     .filter((p): p is NamedProject => !!p && p.tag === 'personal').map((p) => p.name))];
 
   return { version: 1, year: m.year, through: m.through, generatedAt: new Date().toISOString(), tz: m.tz, cards, names,
-    sources: m.sources.map((s) => ({ name: s.name, status: s.status, since: s.earliest?.slice(0, 10), events: s.events })), decisionTitles: [] };
+    sources: m.sources.map((s) => ({ name: s.name, status: s.status, since: s.earliest?.slice(0, 10), events: s.events })), projectIcons: {}, decisionTitles: [] };
 }

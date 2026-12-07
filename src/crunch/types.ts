@@ -38,5 +38,6 @@ export interface WrappedReport {
   cards: Card[];                     // only cards whose data exists, in order
   names: string[];                   // every personal project name that appears on a card (for review)
   sources: { name: string; status: string; since?: string; events: number }[];
+  projectIcons: Record<string, string>;   // project id -> data URL; only personal projects shown by real name, else {}
   decisionTitles: string[];          // up to ten newest personal decision titles, for the review screen; [] without an export
 }

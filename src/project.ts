@@ -69,5 +69,10 @@ export class ProjectResolver {
   defaultedTag(): Tag { return this.cfg.defaultTag ?? 'personal'; }
   excludedIds(): string[] { return [...this.excluded]; }
   repoRoots(): string[] { return [...this.roots]; }
+  /** Repo root per project id. Folder-name fallback ids have none. Local use only: never written to an events file. */
+  rootOf(id: string): string | undefined {
+    for (const p of this.byCwd.values()) if (p.id === id && p.root) return p.root;
+    return undefined;
+  }
   addRoot(root: string) { this.roots.add(resolve(root)); }
 }

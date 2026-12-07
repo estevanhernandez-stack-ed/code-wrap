@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { tinyPng } from '../helpers/png.js';
 
 const KEY = 'coding-wrapped-theme';
 const withTheme = (page: Page, theme: 'dark' | 'light') =>
@@ -107,4 +108,79 @@ test('the work project name is nowhere in the page', async ({ page }) => {
     expect(await page.locator('#stage').innerHTML()).not.toContain('acme-internal');
     if (i < count - 1) await page.click('#next');
   }
+});
+
+// Project icons: one projects card with a real icon, monograms and the work glyph. The report is rewritten in the
+// route so the snapshot depends on invented data alone. The work row also has an icon entry, to prove it is ignored.
+const REAL = `data:image/png;base64,${tinyPng(64, [23, 212, 250]).toString('base64')}`;
+const WORK_ICON = `data:image/png;base64,${tinyPng(64, [250, 20, 20]).toString('base64')}`;
+const withIcons = (page: Page) => page.route('**/wrapped.json', async (route) => {
+  const r = await (await route.fetch()).json();
+  const card = r.cards.find((c: any) => c.id === 'projects');
+  const row = (id: string, name: string, tag: string, hours: number) => ({ project: { id, name, tag }, hours });
+  card.data.top = [row('aaa', 'lantern', 'personal', 120), row('bbb', 'Harbor Notes', 'personal', 90),
+    row('ccc', 'a work project', 'work', 60), row('ddd', 'quill', 'personal', 41), row('eee', 'Tidepool', 'personal', 12)];
+  r.projectIcons = { aaa: REAL, ccc: WORK_ICON };
+  await route.fulfill({ json: r });
+});
+const gotoProjects = async (page: Page, theme: 'dark' | 'light') => {
+  await withTheme(page, theme);
+  await withIcons(page);
+  await page.goto('/');
+  await ready(page);
+  while ((await page.locator('#stage .card').getAttribute('data-card')) !== 'projects') await page.click('#next');
+  return page.locator('#stage .card');
+};
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`projects card with a real icon, monograms and the work glyph (${theme})`, async ({ page }) => {
+    const card = await gotoProjects(page, theme);
+    const rows = card.locator('.top li');
+    await expect(rows).toHaveCount(5);
+    await expect(rows.nth(0).locator('img.pmark')).toHaveAttribute('src', REAL);
+    await expect(rows.nth(0).locator('img.pmark')).toHaveAttribute('alt', '');
+    await expect(rows.nth(1).locator('.pmark.mono')).toHaveText('H');
+    await expect(rows.nth(3).locator('.pmark.mono')).toHaveText('Q');
+    await expect(rows.nth(2).locator('.pmark.work')).toHaveCount(1);
+    // Same slot size on every row, so the names line up.
+    const boxes = await rows.locator('.pmark').evaluateAll((els) => els.map((e) => [e.getBoundingClientRect().width, e.getBoundingClientRect().height]));
+    expect(new Set(boxes.map((b) => b.join('x'))).size).toBe(1);
+    const lefts = await rows.locator('.pname').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
+    expect(new Set(lefts).size).toBe(1);
+    await expect(card).toHaveScreenshot(`projects-icons-${theme}.png`, { maxDiffPixelRatio: 0.01 });
+  });
+}
+
+test('a work project never shows an icon, even when the report has one for its id', async ({ page }) => {
+  const card = await gotoProjects(page, 'dark');
+  const work = card.locator('.top li', { hasText: 'a work project' });
+  await expect(work.locator('img')).toHaveCount(0);
+  await expect(work.locator('.pmark.work')).toHaveCount(1);
+  expect(await work.innerHTML()).not.toContain('data:image');
+});
+
+test('the real fixture page has no data:image src next to the work project', async ({ page }) => {
+  await withTheme(page, 'dark');
+  await page.goto('/');
+  await ready(page);
+  const count = await page.evaluate(() => (window as any).__report.cards.length);
+  for (let i = 0; i < count; i++) {
+    const html = await page.locator('#stage').innerHTML();
+    if (html.includes('a work project')) expect(html).not.toMatch(/src="data:image/);
+    if (i < count - 1) await page.click('#next');
+  }
+});
+
+test('a report without projectIcons (older file) still renders monograms', async ({ page }) => {
+  await withTheme(page, 'dark');
+  await page.route('**/wrapped.json', async (route) => {
+    const r = await (await route.fetch()).json();
+    delete r.projectIcons;
+    await route.fulfill({ json: r });
+  });
+  await page.goto('/');
+  await ready(page);
+  while ((await page.locator('#stage .card').getAttribute('data-card')) !== 'projects') await page.click('#next');
+  await expect(page.locator('#stage .top li .pmark').first()).toBeVisible();
+  await expect(page.locator('#stage .top img')).toHaveCount(0);
 });

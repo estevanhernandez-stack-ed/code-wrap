@@ -37,7 +37,7 @@ export function startPlayer(r: WrappedReport, stage: HTMLElement) {
   const show = () => {
     const frame = document.createElement('div');
     frame.className = 'frame';
-    frame.append(renderCard(r.cards[i], names, r.year, sources, { index: i, total }));
+    frame.append(renderCard(r.cards[i], names, r.year, sources, { index: i, total }, r.projectIcons ?? {}));
     stage.replaceChildren(frame);
     $('pos').textContent = `${i + 1} / ${total}`;
     $<HTMLButtonElement>('prev').disabled = i === 0;

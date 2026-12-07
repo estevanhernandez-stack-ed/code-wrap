@@ -6,13 +6,15 @@ import { spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import type { Event, EventsFile } from './types.js';
+import type { WrappedReport } from './crunch/types.js';
 import { computeMetrics } from './crunch/metrics.js';
 import { buildReport } from './crunch/report.js';
 import { inYear } from './crunch/time.js';
 import { isPseudonym } from './pseudonym.js';
 import { loadConfig, type Config } from './config.js';
 import { readDecisionTitles } from './readers/decisions.js';
-import { namesPath, readNameMap } from './names.js';
+import { namesPath, iconsPath, readNameMap, readIconMap } from './names.js';
+import { iconDataUrl } from './icons.js';
 import { collect } from './collect.js';
 import { mergeEvents, loadEventsFiles } from './merge.js';
 import { serve } from './serve.js';
@@ -35,6 +37,7 @@ Options:
   --config-dir <d>  extra Claude Code config folder (repeatable)
   --out <file>      output file
   --names <file>    crunch: names map from another machine (repeatable)
+  --no-icons        crunch, run: no project icons on the cards (default: icons from the project's own repo, real names only)
   --tz <zone>       crunch: time zone (default: this machine's)
   --keep-names      collect: keep personal project names in the file (default: masked)
   --work-surface    collect, crunch: projects with no tag count as work on this machine
@@ -64,7 +67,7 @@ export const collectOpts = (v: CliValues) => {
   const cfg = configFor(v);
   return { year: yearOf(v), tz: tzNow(), cfg, extraRoots: list(v.root),
     extraConfigDirs: list(v['config-dir']), host: typeof v.host === 'string' ? v.host : undefined,
-    keepNames: v['keep-names'] === true, namesPath: namesPath(),
+    keepNames: v['keep-names'] === true, namesPath: namesPath(), iconsPath: v['no-icons'] === true ? null : iconsPath(),
     decisionsFile: typeof v.decisions === 'string' ? v.decisions : cfg.decisionsFile };
 };
 
@@ -84,9 +87,30 @@ commands.merge = async (rest, v, print) => {
   print(`Wrote ${out}: ${m.events.length} events from ${m.host}.`);
   return 0;
 };
-export interface CrunchOpts { out?: string; tz?: string; namesPaths?: string[] | null; decisionsPath?: string; cfg?: Config }
+export interface CrunchOpts { out?: string; tz?: string; namesPaths?: string[] | null; decisionsPath?: string; cfg?: Config;
+  iconsPath?: string | null }   // local icons map; unset or null = no icons
 
-function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: string; standIns: number } {
+/** Data URLs for the projects a card names by real name. A project that is work anywhere, or still masked, gets none. */
+function embedIcons(r: WrappedReport, unmasked: Set<string>, workIds: Set<string>, path: string | null | undefined): Record<string, string> {
+  if (!path) return {};
+  const shown = new Set<string>();
+  for (const c of r.cards) {
+    const d = c.data as { topProject?: { id: string } | null; project?: { id: string }; top?: { project: { id: string } }[] };
+    if (c.id === 'busiest' && d.topProject) shown.add(d.topProject.id);
+    if (c.id === 'takeover' && d.project) shown.add(d.project.id);
+    if (c.id === 'projects') for (const p of d.top ?? []) shown.add(p.project.id);
+  }
+  const files = readIconMap(path);
+  const out: Record<string, string> = {};
+  for (const id of shown) {
+    if (!unmasked.has(id) || workIds.has(id) || !(id in files)) continue;
+    const url = iconDataUrl(files[id]);
+    if (url) out[id] = url;
+  }
+  return out;
+}
+
+function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: string; standIns: number; icons: number } {
   const files = loadEventsFiles(typeof inputs === 'string' ? [inputs] : inputs);
   if (!files.length) throw new Error('no events files found');
   const f = files.length === 1 ? files[0] : mergeEvents(files);
@@ -96,19 +120,24 @@ function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: stri
   const names: Record<string, string> = {};
   for (const p of paths) Object.assign(names, readNameMap(p));
   const standIn = new Set<string>();
+  const unmasked = new Set<string>();   // personal ids whose real name came from a names map
+  const workIds = new Set<string>();
   const events = f.events.filter(inY).map((e): Event => {
+    if ('project' in e && e.project.tag === 'work') workIds.add(e.project.id);
     if (!('project' in e) || e.project.tag !== 'personal') return e;
     const real = names[e.project.id];
+    if (real !== undefined) unmasked.add(e.project.id);
     if (real !== undefined) return { ...e, project: { ...e.project, name: real } } as Event;
     if (isPseudonym(e.project.name)) standIn.add(e.project.id);
     return e;
   });
   const clean: EventsFile = { ...f, events };
   const r = buildReport(computeMetrics(clean, tz));
+  r.projectIcons = embedIcons(r, unmasked, workIds, o.iconsPath);
   if (o.decisionsPath) r.decisionTitles = readDecisionTitles(o.decisionsPath, f.year, tz, o.cfg ?? loadConfig());
   const path = o.out ?? `wrapped-${f.year}.json`;
   writeFileSync(path, JSON.stringify(r, null, 2));
-  return { path, standIns: standIn.size };
+  return { path, standIns: standIn.size, icons: Object.keys(r.projectIcons).length };
 }
 
 export function crunchFile(inputs: string | string[], o: CrunchOpts = {}): string {
@@ -118,10 +147,12 @@ export function crunchFile(inputs: string | string[], o: CrunchOpts = {}): strin
 commands.crunch = async (rest, v, print) => {
   if (!rest.length) { print('crunch needs an events file or folder'); return 2; }
   const names = list(v.names);
-  const { path, standIns } = crunchCore(rest, { out: typeof v.out === 'string' ? v.out : undefined,
+  const { path, standIns, icons } = crunchCore(rest, { out: typeof v.out === 'string' ? v.out : undefined,
     tz: typeof v.tz === 'string' ? v.tz : undefined, namesPaths: [namesPath(), ...names],
-    decisionsPath: typeof v.decisions === 'string' ? v.decisions : undefined, cfg: configFor(v) });
+    decisionsPath: typeof v.decisions === 'string' ? v.decisions : undefined, cfg: configFor(v),
+    iconsPath: v['no-icons'] === true ? null : iconsPath() });
   print(`Wrote ${path}`);
+  if (icons) print(`${icons} icons found`);
   if (standIns) print(`${standIns} ${standIns === 1 ? 'project shows' : 'projects show'} a stand-in name. Pass --names <file> from the machine that saw them to show real names.`);
   return 0;
 };
@@ -168,7 +199,7 @@ commands.run = async (_rest, v, print) => {
   for (const s of f.sources) print(`  ${s.name}: ${s.status}${s.earliest ? `, since ${s.earliest.slice(0, 10)}` : ''}`);
   const report = crunchFile([ev, ...list(v.with)], { out: join(dir, `wrapped-${o.year}.json`),
     tz: typeof v.tz === 'string' ? v.tz : o.tz, namesPaths: [namesPath(), ...list(v.names)],
-    decisionsPath: o.decisionsFile, cfg: o.cfg });
+    decisionsPath: o.decisionsFile, cfg: o.cfg, iconsPath: o.iconsPath });
   return openReport(report, v, print);
 };
 
@@ -178,7 +209,7 @@ export async function main(argv: string[], print: Print = console.log): Promise<
     options: {
       year: { type: 'string' }, root: { type: 'string', multiple: true },
       'config-dir': { type: 'string', multiple: true }, out: { type: 'string' },
-      decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'work-surface': { type: 'boolean' }, help: { type: 'boolean' },
+      decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'work-surface': { type: 'boolean' }, 'no-icons': { type: 'boolean' }, help: { type: 'boolean' },
       names: { type: 'string', multiple: true }, tz: { type: 'string' },
       port: { type: 'string' }, 'no-browser': { type: 'boolean' }, with: { type: 'string', multiple: true },
     },

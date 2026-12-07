@@ -2,9 +2,12 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 
-export const namesPath = () => join(homedir(), '.coding-wrapped', 'names.json');
+const dataDir = () => join(homedir(), '.coding-wrapped');
+export const namesPath = () => join(dataDir(), 'names.json');
+export const iconsPath = () => join(dataDir(), 'icons.json');
 
-export function readNameMap(path = namesPath()): Record<string, string> {
+/** Read a local project id -> string map (names, icon paths). Anything unreadable or malformed is {}. */
+export function readIdMap(path: string): Record<string, string> {
   if (!existsSync(path)) return {};
   try {
     const raw = JSON.parse(readFileSync(path, 'utf8')) as unknown;
@@ -13,13 +16,20 @@ export function readNameMap(path = namesPath()): Record<string, string> {
   } catch { return {}; }
 }
 
-/** Merge new id -> real name entries into the local map; new entries win, `remove` ids are deleted
+/** Merge new id -> string entries into a local map; new entries win, `remove` ids are deleted
  *  (projects seen as work or excluded). Stays on this machine. */
-export function writeNameMap(entries: Record<string, string>, path = namesPath(), remove: string[] = []): void {
-  const prior = readNameMap(path);
+export function writeIdMap(path: string, entries: Record<string, string>, remove: string[] = []): void {
+  const prior = readIdMap(path);
   const drop = remove.filter((id) => id in prior);
   if (!Object.keys(entries).length && !drop.length) return;
   for (const id of drop) delete prior[id];
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify({ ...prior, ...entries }, null, 2));
 }
+
+export const readNameMap = (path = namesPath()): Record<string, string> => readIdMap(path);
+export const writeNameMap = (entries: Record<string, string>, path = namesPath(), remove: string[] = []): void =>
+  writeIdMap(path, entries, remove);
+export const readIconMap = (path = iconsPath()): Record<string, string> => readIdMap(path);
+export const writeIconMap = (entries: Record<string, string>, path = iconsPath(), remove: string[] = []): void =>
+  writeIdMap(path, entries, remove);

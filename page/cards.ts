@@ -61,7 +61,21 @@ let gradientSeq = 0;
 const hourlyOf = (clock: number[][]) => Array.from({ length: 24 }, (_, h) => sum(clock.map((row) => row?.[h] ?? 0)));
 
 type D = Record<string, any>;
-type Body = (d: D, names: NameMap, year: number) => string;
+export type ProjectIcons = Record<string, string>;
+type Body = (d: D, names: NameMap, year: number, icons: ProjectIcons) => string;
+
+/** The icon slot beside a project name; same box on every row so names line up.
+ *  A real icon (data URL, only present for a personal project shown by its real name) is an <img>, never inline
+ *  markup. Work projects get a neutral glyph; everything else a monogram of the displayed name. */
+const ICON_URL = /^data:image\/(?:png|svg\+xml|x-icon);base64,[A-Za-z0-9+/=]+$/;
+export function projectMark(p: { id: string; name: string; tag?: string }, names: NameMap, icons: ProjectIcons | undefined, size = ''): string {
+  const cls = `pmark${size ? ` ${size}` : ''}`;
+  if (p.tag === 'work') return `<span class="${cls} work" aria-hidden="true"></span>`;
+  const url = icons?.[p.id];
+  if (url && ICON_URL.test(url)) return `<img class="${cls} real" src="${esc(url)}" alt="">`;
+  const letter = ([...names(p.name).trim()][0] ?? '?').toUpperCase();
+  return `<span class="${cls} mono" aria-hidden="true">${esc(letter)}</span>`;
+}
 
 const BODY: Record<Card['id'], Body> = {
   year: (d) => {
@@ -98,7 +112,7 @@ const BODY: Record<Card['id'], Body> = {
       <p class="lede">Most dangerous at <b>${hour(d.peakHour)}</b>.${wd >= 0 && byDay[wd] > 0 ? ` Busiest on <b>${WEEKDAYS[wd]}</b>.` : ''}</p>`;
   },
 
-  busiest: (d, names) => {
+  busiest: (d, names, _year, icons) => {
     const dt = asDate(d.day);
     const start = Date.UTC(dt.getUTCFullYear(), 0, 1);
     const week = Math.min(52, Math.floor((dt.getTime() - start) / (7 * 86_400_000)));
@@ -109,7 +123,7 @@ const BODY: Record<Card['id'], Body> = {
       <div class="cal slab only-light"><div class="cal-top">${MONTHS[dt.getUTCMonth()].toUpperCase()}</div>
         <div class="cal-day">${dt.getUTCDate()}</div><div class="cal-wk">${wk}</div></div>
       <ul class="facts"><li><b>${d.hours}</b> hours</li><li><b>${n(d.commits)}</b> ${d.commits === 1 ? 'commit' : 'commits'}</li></ul>
-      <p class="lede">${day(d.day)}${d.topProject ? `, mostly on <b>${esc(names(d.topProject.name))}</b>` : ''}.</p>
+      <p class="lede">${day(d.day)}${d.topProject ? `, mostly on ${projectMark(d.topProject, names, icons, 'pm-s')}<b>${esc(names(d.topProject.name))}</b>` : ''}.</p>
       <div class="weeks only-dark" aria-hidden="true">${strip}</div>`;
   },
 
@@ -189,17 +203,17 @@ const BODY: Record<Card['id'], Body> = {
     <p class="lede">Sanduhr kept the receipts back to <b>${day(d.since)}</b>.</p>
     ${d.biggestDay ? `<p class="fine">Biggest day: <b>${big(d.biggestDay.tokens)}</b> tokens on ${day(d.biggestDay.day)}.</p>` : ''}`,
 
-  projects: (d, names) => {
-    const top = d.top as { project: { name: string }; hours: number }[];
+  projects: (d, names, _year, icons) => {
+    const top = d.top as { project: { id: string; name: string; tag?: string }; hours: number }[];
     const max = Math.max(1, ...top.map((p) => p.hours));
     return `${title('Top projects.')}<ol class="top">${top.map((p, i) => `<li style="--w:${(p.hours / max).toFixed(4)}">
-      <span class="rank">${two(i + 1)}</span><span class="pname">${esc(names(p.project.name))}</span><b>${n(Math.round(p.hours))} h</b></li>`).join('')}</ol>`;
+      <span class="rank">${two(i + 1)}</span>${projectMark(p.project, names, icons)}<span class="pname">${esc(names(p.project.name))}</span><b>${n(Math.round(p.hours))} h</b></li>`).join('')}</ol>`;
   },
 
-  takeover: (d, names) => {
+  takeover: (d, names, _year, icons) => {
     const name = names(d.project.name);
     return `${title('The project that took over.')}
-      <b class="hero hero-name" style="--fs:${fit(name, 200)}px">${esc(name)}</b>
+      <div class="name-row">${projectMark(d.project, names, icons, 'pm-l')}<b class="hero hero-name" style="--fs:${fit(name, 200, 690)}px">${esc(name)}</b></div>
       <div class="share-meter" style="--share:${Number(d.share).toFixed(4)}">
         <div class="pie only-light" aria-hidden="true"></div>
         <div class="share-text"><div class="share-big">${pct(d.share)}</div><div class="share-label">of your ${monthName(d.month)} hours</div></div>
@@ -270,7 +284,7 @@ export function sourcesLine(r: Pick<WrappedReport, 'sources'>): string {
 const segments = (line: string) => line.split(DOT).map((x, i) => `<span class="seg">${i ? '· ' : ''}${esc(x)}</span>`).join(' ');
 
 /** One 1080x1920 card. pos drives the story progress bar and the NN / NT counter. */
-export function renderCard(card: Card, names: NameMap, year: number, sources?: string, pos?: CardPos): HTMLElement {
+export function renderCard(card: Card, names: NameMap, year: number, sources?: string, pos?: CardPos, icons: ProjectIcons = {}): HTMLElement {
   const el = document.createElement('section');
   const night = card.id === 'archetype' && card.data.name === 'Night Shift Architect';
   el.className = `card act-${card.act} card-${card.id}${night ? ' is-night' : ''}`;
@@ -281,7 +295,7 @@ export function renderCard(card: Card, names: NameMap, year: number, sources?: s
   // The crescent is the Night Shift signature in the light look; other archetypes keep a clear field.
   el.innerHTML = `${progress}${night ? '<div class="moon only-light" aria-hidden="true"></div>' : ''}
     <header class="masthead"><span class="label">Coding Wrapped</span><span class="label year">${year}</span></header>
-    <div class="body">${BODY[card.id](card.data as D, names, year)}</div>
+    <div class="body">${BODY[card.id](card.data as D, names, year, icons)}</div>
     <footer class="foot">
       ${card.coverage ? `<p class="coverage">${segments(card.coverage)}</p>` : ''}
       ${card.id === 'share' && sources ? `<p class="coverage sources">${segments(sources)}</p>` : ''}

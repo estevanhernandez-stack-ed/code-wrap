@@ -278,6 +278,23 @@ ul, ol { list-style: none; }
 [data-theme="dark"] .top .pname { font-weight: 600; }
 [data-theme="dark"] .top b { color: var(--fg-2); font-weight: 500; }
 
+/* Project icon slot: a real icon (img), a monogram, or the work glyph. Same box on every row. */
+:root[data-theme="dark"] { --pm-bg: rgba(46, 230, 201, .12); --pm-fg: var(--teal); --pm-ring: rgba(46, 230, 201, .55); }
+:root[data-theme="light"] { --pm-bg: var(--paper); --pm-fg: var(--ink); --pm-ring: var(--ink); }
+.pmark { --pm: 72px; flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--pm); height: var(--pm);
+  border-radius: 50%; background: var(--pm-bg); color: var(--pm-fg); border: 4px solid var(--pm-ring); box-sizing: border-box;
+  font-family: var(--font-display); font-weight: 700; font-size: calc(var(--pm) * .5); line-height: 1; letter-spacing: 0; vertical-align: middle; }
+.pmark.real { border-radius: 16px; border: 0; padding: 6px; object-fit: contain; }
+.pmark.work { position: relative; border-style: dashed; color: var(--fg-3); }
+.pmark.work::before { content: ""; width: 44%; height: 34%; margin-top: 8%; border: 4px solid currentColor; border-radius: 6px; box-sizing: border-box; }
+.pmark.work::after { content: ""; position: absolute; width: 20%; height: 12%; top: 26%; border: 4px solid currentColor; border-bottom: 0; border-radius: 6px 6px 0 0; box-sizing: border-box; }
+.pmark.pm-s { --pm: 48px; margin: 0 14px 6px 6px; }
+.pmark.pm-l { --pm: 132px; }
+.top li .pmark { align-self: center; }
+.top li { grid-template-columns: 90px var(--pm-col, 72px) 1fr auto; }
+.name-row { margin-top: var(--s-8); display: flex; align-items: center; gap: var(--s-4); }
+.name-row .hero-name { margin-top: 0; min-width: 0; }
+
 /* 11 takeover: project name hero, share bar */
 .hero-name { margin-top: var(--s-8); white-space: normal; overflow-wrap: anywhere; line-height: .92; letter-spacing: -.04em; }
 .share-meter { margin-top: var(--s-12); }
