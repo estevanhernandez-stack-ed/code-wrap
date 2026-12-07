@@ -6,7 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import type { Event, EventsFile, SourceStatus } from './types.js';
-import type { WrappedReport, Scope } from './crunch/types.js';
+import type { WrappedReport, Scope, Metrics } from './crunch/types.js';
 import { computeMetrics } from './crunch/metrics.js';
 import { buildReport } from './crunch/report.js';
 import { inYear } from './crunch/time.js';
@@ -19,6 +19,7 @@ import { collect } from './collect.js';
 import { mergeEvents, loadEventsFiles } from './merge.js';
 import { serve } from './serve.js';
 import { videoHandler } from './video-ffmpeg.js';
+import { ARCHETYPES } from './crunch/archetypes.js';
 
 export type Print = (s: string) => void;
 
@@ -94,7 +95,8 @@ commands.merge = async (rest, v, print) => {
 export interface CrunchOpts { out?: string; tz?: string; namesPaths?: string[] | null; decisionsPath?: string; cfg?: Config;
   iconsPath?: string | null;      // local icons map; unset or null = no icons
   scope?: Scope;                  // default 'all'; personal and work need a tenant wall in every input
-  workNamesPaths?: string[] | null }   // work names maps, read for --scope work only; unset = this machine's work-names.json
+  workNamesPaths?: string[] | null;
+  onMetrics?: (m: Metrics) => void }   // hidden hook for --debug-archetypes   // work names maps, read for --scope work only; unset = this machine's work-names.json
 
 export class WallError extends Error {}
 export const WALL_MESSAGE = 'A split report needs a tenant wall: tag every agent home as work or personal in config `homes`. Run `coding-wrapped sources` to see which are untagged.';
@@ -178,7 +180,9 @@ function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: stri
     return e;
   });
   const clean: EventsFile = { ...f, events, sources: scope === 'all' ? f.sources : scopedSources(events) };
-  const r = buildReport(computeMetrics(clean, tz), { scope, revealWork });
+  const metrics = computeMetrics(clean, tz);
+  o.onMetrics?.(metrics);
+  const r = buildReport(metrics, { scope, revealWork });
   r.standIns = r.names.filter((n) => standInNames.has(n));
   r.projectIcons = embedIcons(r, unmasked, workIds, o.iconsPath);
   if (o.decisionsPath && scope !== 'work') r.decisionTitles = readDecisionTitles(o.decisionsPath, f.year, tz, o.cfg ?? loadConfig());
@@ -200,7 +204,9 @@ commands.crunch = async (rest, v, print) => {
   try { done = crunchCore(rest, { scope, workNamesPaths: [workNamesPath(), ...list(v['work-names'])], out: typeof v.out === 'string' ? v.out : undefined,
     tz: typeof v.tz === 'string' ? v.tz : undefined, namesPaths: [namesPath(), ...names],
     decisionsPath: typeof v.decisions === 'string' ? v.decisions : undefined, cfg: configFor(v),
-    iconsPath: v['no-icons'] === true ? null : iconsPath() }); }
+    iconsPath: v['no-icons'] === true ? null : iconsPath(),
+    // Hidden flag, not in --help: every archetype's score for this year, to tune thresholds against a real year.
+    onMetrics: v['debug-archetypes'] === true ? (m) => { for (const [name, score] of ARCHETYPES.map((a) => [a.name, a.score(m)] as const)) print(`${name.padEnd(24)} ${score.toFixed(3)}`); } : undefined }); }
   catch (e) { if (e instanceof WallError) { print(e.message); return 2; } throw e; }
   const { path, standIns, icons } = done;
   print(`Wrote ${path}`);
@@ -274,7 +280,7 @@ export async function main(argv: string[], print: Print = console.log): Promise<
     options: {
       year: { type: 'string' }, root: { type: 'string', multiple: true },
       'config-dir': { type: 'string', multiple: true }, out: { type: 'string' },
-      decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'keep-work-names': { type: 'boolean' }, scope: { type: 'string' }, 'work-names': { type: 'string', multiple: true }, 'work-surface': { type: 'boolean' }, 'no-icons': { type: 'boolean' }, help: { type: 'boolean' },
+      decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'keep-work-names': { type: 'boolean' }, scope: { type: 'string' }, 'work-names': { type: 'string', multiple: true }, 'work-surface': { type: 'boolean' }, 'no-icons': { type: 'boolean' }, 'debug-archetypes': { type: 'boolean' }, help: { type: 'boolean' },
       names: { type: 'string', multiple: true }, tz: { type: 'string' },
       port: { type: 'string' }, 'no-browser': { type: 'boolean' }, with: { type: 'string', multiple: true },
     },

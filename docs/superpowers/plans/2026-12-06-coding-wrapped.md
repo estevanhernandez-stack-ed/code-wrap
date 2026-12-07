@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Node `>=22.13`. ESM only (`"type": "module"`). CLI has zero runtime npm dependencies; the page's dependencies are bundled at build time.
+- Node `>=22.13`. ESM only (`"type": "module"`). CLI has one runtime npm dependency, fflate only; the page's dependencies are bundled at build time.
 - Nothing leaves the machine: the server binds `127.0.0.1` only; no telemetry; no network calls except ElevenLabs on the ffmpeg path when the user sets `ELEVENLABS_API_KEY`.
 - Every reader is read-only on its source files. Open with read flags only; never write beside a log.
 - A malformed line is skipped and counted, never thrown.

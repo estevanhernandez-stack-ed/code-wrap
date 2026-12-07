@@ -1,0 +1,180 @@
+# Coding Wrapped
+
+Your year in code, Wrapped style. It reads the agent logs, git history and usage records already on your machine, crunches them into a report, and plays it as story cards in a local page. You can export the cards as PNGs or as a video.
+
+## Run it
+
+```
+npx coding-wrapped
+```
+
+From a clone:
+
+```
+npm install && npm run build && node dist/cli.js
+```
+
+With no command it collects, crunches and opens the report in your browser for the current year. Pass `--year 2025` for another year. Node 20.11 or newer.
+
+Common moves:
+
+```
+coding-wrapped sources          # what it found, what each source holds, how far back it goes
+coding-wrapped collect          # write this machine's events file
+coding-wrapped crunch events-laptop-2026.json
+coding-wrapped open wrapped-2026.json
+coding-wrapped --help
+```
+
+## What it reads
+
+| Source | Where | Notes |
+|---|---|---|
+| Claude Code | `~/.claude/projects/**/*.jsonl`, plus `$CLAUDE_CONFIG_DIR` and any `configDirs` in config | Turns, tokens, edits |
+| Codex | `~/.codex/sessions` (or `$CODEX_HOME`) | Turns and tokens |
+| Antigravity | `~/.gemini/antigravity-cli` | Needs a Node with `node:sqlite` to map conversations to projects; without it the rest still works |
+| Git | Repos found under `roots` in config and `--root <dir>` (searched 3 levels deep), plus the folders your agents worked in | Commits by your emails, merge commits that name a PR, tags. Lockfiles, generated files and commits over 5,000 counted lines are left out of line counts |
+| Sanduhr vault | `%LOCALAPPDATA%\Sanduhr\vault` on Windows, `~/Library/Application Support/Sanduhr/vault` on macOS | Optional. Daily token usage that reaches back past what the agents kept |
+| Decisions export | `--decisions <file>` or `decisionsFile` in config | Optional. A JSON array of `{ createdAt, decision, projectName }`. Only the count and dates travel; titles stay on the report machine |
+
+Tokens counted are fresh input, output and cache writes. Cache reads are not counted. A session is split at 30 minute gaps.
+
+Your git email defaults to `git config --global user.email`. Set `emails` in config if you commit under others.
+
+## What it never does
+
+- No upload and no telemetry. The page is served on `127.0.0.1` only.
+- Every reader is read-only on its source files.
+- A malformed line is skipped and counted, never fatal.
+- One exception: the narrated video, below. It is off unless you set an ElevenLabs key.
+
+## Config
+
+`~/.coding-wrapped/config.json`. Every key is optional.
+
+```json
+{
+  "emails": ["me@example.com"],
+  "roots": ["/home/me/code"],
+  "configDirs": ["/home/me/.claude-second"],
+  "decisionsFile": "/home/me/exports/decisions.json",
+  "tags": {
+    "folders": { "/home/me/code/client-site": "work" },
+    "repos": { "client-site": "work", "scratch-pad": "excluded" }
+  },
+  "defaultTag": "personal",
+  "homes": {},
+  "maskNames": true,
+  "keepWorkNames": false
+}
+```
+
+Use full paths in `roots`, `configDirs`, `tags.folders` and `homes`: a `~` is not expanded. A key in `tags.repos` is a repo name or a full path. `coding-wrapped sources` prints what it found and where to edit.
+
+## Employer work
+
+Tag it so it never mixes with your own year. Tags are `personal` (the default), `work` and `excluded`, and the strongest wins: excluded, then work, then personal.
+
+```json
+{ "tags": { "folders": { "/work/client-site": "work" }, "repos": { "client-site": "work" } } }
+```
+
+- A `work` project counts in the totals but is always named "a work project" in a combined or personal report.
+- An `excluded` project is dropped before anything is written. It never becomes an event.
+- On a work machine, `--work-surface` (or `"defaultTag": "work"`) makes every untagged project work. Explicit tags still win. `sources` prints how many projects had no tag.
+
+### Tenant wall and split reports
+
+If you want one report for your own year and another for work, tell it which agent config folders belong to whom. `homes` tags each agent folder (Claude, Codex, Gemini) as `personal`, `work` or `excluded`:
+
+```json
+{ "homes": { "/home/me/.claude": "personal", "/home/me/.claude-work": "work", "/home/me/.codex": "personal" } }
+```
+
+- A machine is walled when it has at least one agent folder and every agent folder on it is tagged. `sources` says which are untagged.
+- An excluded folder is never read.
+- `crunch --scope personal` and `crunch --scope work` need a wall in every input file. Without one the command stops and says how to fix it. The default is `--scope all`.
+- Split reports leave out Sanduhr vault usage, because the vault has no tenant. A personal report loses the long-memory card.
+- Split coverage starts at the earliest kept event.
+- Decisions are tagged by repo name only. A project that is work only because of a work folder keeps its decisions personal.
+
+Split reports write `wrapped-<year>-personal.json` and `wrapped-<year>-work.json`.
+
+## Names are masked
+
+- Personal project names travel in events files as stand-ins ("Project Amber Falcon").
+- Real names stay on the machine that saw them, in `~/.coding-wrapped/names.json`, and come back at crunch on that machine.
+- To show another machine's real names, carry its `names.json` and pass `--names <file>` to `crunch` (repeatable).
+- `collect --keep-names` (or `"maskNames": false`) turns masking off, for personal projects only.
+- Work projects read "a work project" in combined and personal reports, always.
+- Caveat: a fallback id for a project outside any repo is built from its folder name, so it can be guessed from a candidate name.
+
+### Work names, opt-in
+
+`collect --keep-work-names` (or `"keepWorkNames": true`) writes real work names to `~/.coding-wrapped/work-names.json`, on that machine only. They show only in a `--scope work` report, and the export review still hides them by default. Carry the file to another machine with `crunch --work-names <file>`.
+
+## Project icons
+
+For unmasked personal projects only, a card can show the project's own icon, taken from files in the repo such as `icon.png`, `logo.svg` or `public/favicon.svg`. Icons are never fetched over the network, work projects never get one, and icons follow names: hidden name, hidden icon. `--no-icons` turns them off.
+
+## Several machines
+
+1. Run `coding-wrapped collect` on each machine. It writes `events-<host>-<year>.json`. Change the label with `--host`.
+2. Move the files to one machine yourself. They hold times and masked names, so treat them as private.
+3. Either merge, then crunch and open:
+
+```
+coding-wrapped merge events-laptop-2026.json events-desktop-2026.json --out events-all-2026.json
+coding-wrapped crunch events-all-2026.json
+coding-wrapped open wrapped-2026.json
+```
+
+or do it in one go: `coding-wrapped run --with events-desktop-2026.json` collects here, merges the files you name (a folder works too, `--with` is repeatable) and opens the report. `run` keeps its files in `~/.coding-wrapped/<year>/`.
+
+Two things to know. A hostname change gives the Sanduhr vault new ids on that machine, so a renamed machine counts its vault days again; keep the label stable. And Sanduhr vault backfill days carry no cache-write counts, so tokens for days that only the vault remembers run lower than for days the agents logged.
+
+## Why your year might look short
+
+Claude Code deletes transcripts after `cleanupPeriodDays`, which is 30 by default. If you never changed it, your Claude history may only reach back a month, and the agent cards will say so.
+
+Set it today so next year's Wrapped has the whole year. In `~/.claude/settings.json`:
+
+```json
+{ "cleanupPeriodDays": 3650 }
+```
+
+Every agent-derived card prints a coverage line ("Claude Code since Nov 6") so the cards never imply a year they do not have. Git cards still carry the full year. `coding-wrapped sources` shows the earliest date per source.
+
+## Exports
+
+In the page, Export opens "Before you share", a review of what is about to leave the report:
+
+- Project names are hidden by default and shown as "Project A", "Project B". Tick a name to show it. Icons follow names.
+- Pick one decision title to show, or none.
+- Then choose the output: every card as PNGs in one zip, the card on screen as one PNG, or a video.
+- The video is recorded in the page: an mp4 when the browser can encode one. If you add your own music file, or the browser cannot, it records a webm instead, and the music is mixed into the webm only.
+- With ffmpeg and ffprobe on your PATH there is also a narrated video.
+
+Exports use the theme you are looking at. Cards are 1080 by 1920.
+
+### Narrated video, and what leaves the machine
+
+Set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` before you start, and each card's narration line is sent to ElevenLabs to be spoken. A line holds stats only ("140 commits, 12 pull requests merged, 9 releases tagged."), never a project name. Nothing else is sent. Audio is cached in `~/.coding-wrapped/voice/`, so a second render needs no network.
+
+Without a key the narrated video is silent. This is the only network call the tool makes.
+
+## Fonts
+
+Inter, JetBrains Mono and Space Grotesk, self-hosted in `page/fonts` under the SIL Open Font License. The license files sit beside the fonts.
+
+## Archetypes
+
+The close of the report names an archetype, such as Night Shift Architect or Steady Hand. A thin year gets none.
+
+## Trademarks
+
+"Claude" and "Claude Code" are trademarks of Anthropic PBC, "Codex" of OpenAI, "Antigravity" of Google LLC. They are used here nominatively to name the tools whose logs are read. This project is not affiliated with or endorsed by any of them.
+
+## License
+
+MIT. Copyright 2026 626Labs LLC. See `LICENSE`.

@@ -28,7 +28,7 @@ Fallback, already logged: ship Este's report first, generalize after.
 
 ## Non-goals
 
-- No server, no account, no upload. Nothing leaves the machine unless the user exports a file.
+- No server, no account, no upload. Nothing leaves the machine unless the user exports a file. One exception: with `ELEVENLABS_API_KEY` set, the narrated video sends each card's stats-only narration line to ElevenLabs.
 - No live tracking. It reads what is already on disk once, on demand.
 - No team or leaderboard view.
 - No editing of the source logs, ever. Every reader is read-only.
@@ -187,7 +187,7 @@ archetype module beside each rule.
 
 ## Privacy and employer work
 
-- Nothing leaves the machine. The page is served on loopback only. No telemetry.
+- Nothing leaves the machine, except the narration lines sent to ElevenLabs when the user sets `ELEVENLABS_API_KEY` for the narrated video (stats only, never a project name). The page is served on loopback only. No telemetry.
 - Every source and every repo carries a tag: `personal` (default), `work` or `excluded`. Tags are set
   per config folder and per repo in `config.json`, or in the `sources` command. A project with no
   explicit tag takes `defaultTag` from config (`personal` when unset). `collect --work-surface` sets

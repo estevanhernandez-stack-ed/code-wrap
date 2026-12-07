@@ -30,12 +30,13 @@ const onlyPersonal = (f: EventsFile): EventsFile => ({ ...f, events: f.events.fi
 const onlyWork = (f: EventsFile): EventsFile => ({ ...f, events: f.events.filter(isWork) });
 
 it('--scope all is the same card data as before this task, apart from the scope field', () => {
-  // The hash is of the pre-change crunch of the fixture, with generatedAt and scope removed.
+  // The hash is of the crunch of the fixture, with generatedAt and scope removed. Re-pinned in Task 19a for the archetype
+  // reason and stat text (9 PM to 4 AM window, short stat); no card number moved.
   const r = crunch(fixture, { out: join(home, 'all.json') });
   expect(r.scope).toBe('all');
   const { generatedAt: _g, scope: _s, ...rest } = r;
   expect(createHash('sha256').update(JSON.stringify(rest)).digest('hex'))
-    .toBe('281a9c193750f891eff3de5e06b888431ec43b967ab1b9dc77b7132af30b9197');
+    .toBe('b7aade11c56341c7546b2314be6bbcd94e6d6fdc43c9f02275b5b21d4d34e955');
   // an explicit all on a walled file is the same thing
   const w = crunch(write('w.json', walled()), { out: join(home, 'all2.json'), scope: 'all' });
   const { generatedAt: _g2, scope: _s2, ...rest2 } = w;

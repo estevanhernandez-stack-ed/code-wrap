@@ -243,14 +243,14 @@ const BODY: Record<Card['id'], Body> = {
     const words = String(d.name).split(' ');
     const name = words.map((w, i) => `<span class="w${i === words.length - 1 ? ' kw' : ''}">${esc(w)}${i === words.length - 1 ? '.' : ''}</span>`).join(' ');
     const fig = night ? pct(d.nightShare ?? 0) : hour(peak);
-    const after = night ? 'after 9 PM' : 'peak hour';
+    const after = night ? '9 PM to 4 AM' : 'peak hour';
     return `<p class="kicker"><span>You are a</span></p>
       <h1 class="arch">${name}</h1>
       <div class="dial only-dark">${dial(hourly, night ? (h) => h >= 21 || h < 4 : (h) => h === peak)}
         <div class="center"><div class="center-big" style="--fs:${fit(fig, 176, 430)}px">${fig.replace(' ', '&nbsp;')}</div><div class="center-label">${after}</div></div></div>
       <div class="meter slab only-light${night ? '' : ' no-pie'}" style="--share:${Number(d.nightShare ?? 0).toFixed(4)}">
         ${night ? '<div class="pie" aria-hidden="true"></div>' : ''}
-        <div><div class="pct" style="--fs:${fit(fig, 176, night ? 400 : 700)}px">${fig.replace(' ', '&nbsp;')}</div><div class="after">${night ? 'of your hours<br>came after 9 PM' : 'your peak hour'}</div></div></div>
+        <div><div class="pct" style="--fs:${fit(fig, 176, night ? 400 : 700)}px">${fig.replace(' ', '&nbsp;')}</div><div class="after">${night ? 'of your hours<br>came 9 PM to 4 AM' : 'your peak hour'}</div></div></div>
       <p class="reason"><b>${esc(d.reason)}.</b> <span class="tagline">${esc(d.tagline ?? '')}</span></p>`;
   },
 

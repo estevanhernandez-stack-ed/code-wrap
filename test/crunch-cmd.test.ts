@@ -92,3 +92,18 @@ it('fills standIns with the names still shown as pseudonyms, not real or unmaske
   expect(r.names).toEqual(expect.arrayContaining([stand, 'plain-real', 'unmasked-name']));
   expect(r.standIns).toEqual([stand]);
 });
+
+it('--debug-archetypes prints every archetype score, writes the report, and stays out of --help', async () => {
+  const d = mk();
+  vi.stubEnv('HOME', d); vi.stubEnv('USERPROFILE', d); vi.stubEnv('LOCALAPPDATA', d);
+  const ev = join(d, 'events.json');
+  writeFileSync(ev, JSON.stringify(file(turns({ id: 'pp', name: 'demo', tag: 'personal' }))));
+  const out: string[] = [];
+  const code = await main(['crunch', ev, '--tz', 'UTC', '--out', join(d, 'w.json'), '--debug-archetypes'], (s) => out.push(s));
+  expect(code).toBe(0);
+  for (const n of ['Night Shift Architect', 'Release Machine', 'Agent Juggler', 'Weekend Warrior', 'Streak Keeper', 'Deep Diver', 'Polymath', 'Steady Hand'])
+    expect(out.some((l) => l.startsWith(n) && /\d\.\d{3}$/.test(l))).toBe(true);
+  const help: string[] = [];
+  await main(['--help'], (s) => help.push(s));
+  expect(help.join(' ')).not.toContain('debug-archetypes');
+});

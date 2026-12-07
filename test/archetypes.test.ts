@@ -39,3 +39,32 @@ it('every archetype carries its own tagline', () => {
 it('a thin year gets no archetype', () => {
   expect(pickArchetype(base())).toBeNull();
 });
+
+it('every archetype has a stat shorter than its reason, never equal to it', () => {
+  const m = { ...base(), nightShare: 0.6, tagsPerActiveMonth: 5, weekendShare: 0.5, weeklyHours: Array(30).fill(10),
+    agentHours: { claude: 100, codex: 100 }, streak: { days: 20, start: '', end: '' } };
+  for (const a of ARCHETYPES) {
+    expect(a.stat(m).length, a.name).toBeGreaterThan(0);
+    expect(a.stat(m), a.name).not.toBe(a.reason(m));
+    expect(a.stat(m).length, a.name).toBeLessThanOrEqual(a.reason(m).length);
+  }
+  expect(pickArchetype({ ...base(), nightShare: 0.6 })?.stat).toBe('60% from 9 PM to 4 AM');
+});
+
+it('the night reason names the window the rule counts, 9 PM to 4 AM', () => {
+  const a = pickArchetype({ ...base(), nightShare: 0.6 });
+  expect(a?.reason).toBe('60% of your hours came between 9 PM and 4 AM');
+  expect(a?.reason).not.toContain('after 9 PM');
+});
+
+it('Agent Juggler counts only agents with hours', () => {
+  const a = pickArchetype({ ...base(), agentHours: { claude: 100, codex: 100, antigravity: 0 } });
+  expect(a?.name).toBe('Agent Juggler');
+  expect(a?.reason).toBe('2 agents, none of them in charge');
+  expect(a?.stat).toBe('2 agents');
+});
+
+it('the 0.35 boundary: a best score of exactly 0.35 wins, just under gets nothing', () => {
+  expect(pickArchetype({ ...base(), nightShare: 0.175 })?.name).toBe('Night Shift Architect');
+  expect(pickArchetype({ ...base(), nightShare: 0.17 })).toBeNull();
+});
