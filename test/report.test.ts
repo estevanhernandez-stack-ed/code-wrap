@@ -1,0 +1,43 @@
+import { it, expect } from 'vitest';
+import { buildReport } from '../src/crunch/report.js';
+import { computeMetrics } from '../src/crunch/metrics.js';
+import type { Event, EventsFile } from '../src/types.js';
+
+const W = { id: 'w', name: 'secret-client-portal', tag: 'work' as const };
+const P = { id: 'p', name: 'side-quest', tag: 'personal' as const };
+const t = (s: string, at: string, project: typeof W | typeof P): Event =>
+  ({ kind: 'turn', agent: 'claude', session: s, at, project, prompt: true, tokensIn: 100, tokensOut: 10, model: 'm', key: s + at });
+const evs: Event[] = [];
+for (let d = 1; d <= 20; d++) {
+  const day = String(d).padStart(2, '0');
+  evs.push(t('w' + d, `2026-06-${day}T09:00:00Z`, W), t('w' + d, `2026-06-${day}T09:29:00Z`, W));
+  if (d < 4) evs.push(t('p' + d, `2026-06-${day}T20:00:00Z`, P), t('p' + d, `2026-06-${day}T20:10:00Z`, P));
+}
+const f: EventsFile = { version: 1, host: 'x', year: 2026, generatedAt: '2026-12-06T00:00:00Z', events: evs, excluded: [],
+  sources: [{ name: 'claude:main', status: 'read', events: evs.length, badLines: 0, earliest: '2026-06-01T09:00:00.000Z' }] };
+
+it('a work project name never appears anywhere in the report', () => {
+  const r = buildReport(computeMetrics(f, 'UTC'));
+  expect(JSON.stringify(r)).not.toContain('secret-client-portal');
+  expect(JSON.stringify(r)).toContain('a work project');
+  expect(r.names).toEqual(['side-quest']);
+});
+
+it('skips cards without data and states coverage', () => {
+  const r = buildReport(computeMetrics(f, 'UTC'));
+  const ids = r.cards.map((c) => c.id);
+  expect(ids).not.toContain('ships');      // no commits
+  expect(ids).not.toContain('memory');
+  expect(ids).not.toContain('decisions');
+  expect(ids[0]).toBe('year');
+  expect(ids[ids.length - 1]).toBe('share');
+  expect(r.cards.find((c) => c.id === 'year')?.coverage).toBe('Claude Code since Jun 1');
+  for (const c of r.cards) expect(c.narration).not.toContain('side-quest');
+});
+
+it('busiest narration uses the whole day hours and never names a project', () => {
+  const r = buildReport(computeMetrics(f, 'UTC'));
+  const b = r.cards.find((c) => c.id === 'busiest');
+  expect(b?.narration).toMatch(/^Your biggest day was \w+ \d+: [\d.]+ hours\.$/);
+  expect(b?.narration).not.toContain('top project');
+});
