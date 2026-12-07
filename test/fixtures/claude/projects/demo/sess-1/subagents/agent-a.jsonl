@@ -1,0 +1,1 @@
+{"type":"assistant","isSidechain":true,"timestamp":"2026-05-04T14:02:00Z","sessionId":"s1","cwd":"/work/demo","message":{"id":"m9","model":"claude-test-2","usage":{"input_tokens":7,"output_tokens":3}}}
