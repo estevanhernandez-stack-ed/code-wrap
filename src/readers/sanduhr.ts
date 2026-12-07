@@ -1,12 +1,31 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { homedir, hostname } from 'node:os';
-import type { AgentId, Event, SourceStatus } from '../types.js';
+import type { AgentId, Event, SourceStatus, Tag } from '../types.js';
 
 // meta.json "agent": "codex" | "antigravity"; absent or null is a Claude Code root.
 const metaAgent = (v: unknown): AgentId | undefined =>
   v === undefined || v === null ? 'claude' : v === 'codex' || v === 'antigravity' ? v : undefined;
+
+/** An agent home on this machine and its tenant tag, for attributing vault roots. Paths are compared locally only. */
+export interface VaultHome { agent: AgentId; path: string; tag: Tag | undefined }
+
+const trimEnd = (p: string) => p.replace(/[\\/]+$/, '');
+const fold = (p: string) => trimEnd(resolve(p).split(sep).join('/')).toLowerCase();
+// The Mac names a Claude Code root by the first 16 hex digits of the SHA-256 of the home's standardized,
+// lowercased path (Sanduhr mac/Sources/Sanduhr/Services/VaultService.swift, VaultFolderID).
+const macRootId = (p: string) => createHash('sha256').update(trimEnd(resolve(p)).toLowerCase()).digest('hex').slice(0, 16);
+
+/** The homes a vault root holds, by Sanduhr's naming. A Claude Code root is the home's folder name under the user
+ *  profile (Windows) or the hash of its path (Mac). `codex` and `antigravity` are agent roots that fold every home of
+ *  that agent. An empty list means the root cannot be attributed. */
+function homesOf(root: string, agent: AgentId, homes: VaultHome[]): VaultHome[] {
+  const mine = homes.filter((h) => h.agent === agent);
+  if (agent !== 'claude') return root === agent ? mine : [];
+  const lower = root.toLowerCase();
+  return mine.filter((h) => fold(join(homedir(), root)) === fold(h.path) || macRootId(h.path) === lower);
+}
 
 export function sanduhrVault(): string | undefined {
   const c = process.platform === 'win32'
@@ -32,13 +51,17 @@ const realDay = (day: string, ym: string): boolean => {
   return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === day;
 };
 
-export async function* readSanduhr(vault: string | undefined, year: number, statuses: SourceStatus[]): AsyncGenerator<Event> {
+/** `homes` walls the vault. When any home is excluded, a root attributed to an excluded home is skipped, and so is a
+ *  root that cannot be attributed (fail closed); both are counted, as numbers. With no exclusion every root is read. */
+export async function* readSanduhr(vault: string | undefined, year: number, statuses: SourceStatus[], homes?: VaultHome[]): AsyncGenerator<Event> {
   const status: SourceStatus = { name: 'sanduhr', status: vault ? 'read' : 'not-found', events: 0, badLines: 0 };
   statuses.push(status);
   if (!vault) return;
   let roots: string[] = [];
   try { roots = readdirSync(vault, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); }
   catch { status.status = 'failed'; status.error = 'ReadError'; return; }
+  const walled = homes?.some((h) => h.tag === 'excluded') === true;
+  if (walled) { status.rootsExcluded = 0; status.rootsUnattributed = 0; }
   for (const root of roots) {
     // Read only the agent field; nothing else in meta.json (it can hold paths) may reach an event.
     let agent: AgentId | undefined;
@@ -48,6 +71,11 @@ export async function* readSanduhr(vault: string | undefined, year: number, stat
       agent = metaAgent(meta.agent);
     } catch { status.badLines++; continue; }
     if (!agent) continue;
+    if (walled) {
+      const owners = homesOf(root, agent, homes ?? []);
+      if (!owners.length) { status.rootsUnattributed = (status.rootsUnattributed ?? 0) + 1; continue; }
+      if (owners.some((h) => h.tag === 'excluded')) { status.rootsExcluded = (status.rootsExcluded ?? 0) + 1; continue; }
+    }
     const id = createHash('sha256').update(hostname().toLowerCase() + ':' + root).digest('hex').slice(0, 12);
     let files: string[] = [];
     try { files = readdirSync(join(vault, root)).filter((f) => /^rollups-\d{4}-(0[1-9]|1[0-2])\.json$/.test(f) && f.slice(8, 12) === String(year)).sort(); }

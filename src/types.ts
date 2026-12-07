@@ -25,6 +25,8 @@ export interface SourceStatus {
   badLines: number;
   earliest?: string;          // ISO, earliest event in the year
   error?: string;             // error class name only, never a message
+  rootsExcluded?: number;     // sanduhr, when a home is excluded: vault roots skipped as an excluded home's
+  rootsUnattributed?: number; // sanduhr, when a home is excluded: vault roots skipped because no home matched them
 }
 
 export interface EventsFile {

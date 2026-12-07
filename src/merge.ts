@@ -58,6 +58,8 @@ export function mergeEvents(files: EventsFile[]): EventsFile {
     if (!prev) { sources.set(s.name, { ...s }); continue; }
     prev.events += s.events;
     prev.badLines += s.badLines;
+    for (const k of ['rootsExcluded', 'rootsUnattributed'] as const)
+      if (s[k] !== undefined) prev[k] = (prev[k] ?? 0) + s[k];
     if (s.status === 'read') prev.status = 'read';
     if (s.earliest && (!prev.earliest || s.earliest < prev.earliest)) prev.earliest = s.earliest;
   }

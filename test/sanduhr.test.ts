@@ -1,8 +1,10 @@
-import { it, expect } from 'vitest';
+import { it, expect, describe, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { readSanduhr } from '../src/readers/sanduhr.js';
+import { readSanduhr, type VaultHome } from '../src/readers/sanduhr.js';
+import { collect } from '../src/collect.js';
 import { computeMetrics } from '../src/crunch/metrics.js';
 import type { Event, SourceStatus } from '../src/types.js';
 
@@ -151,4 +153,82 @@ it('counts an array day entry as bad', async () => {
   const { st, ev } = await one({ '2026-03-01': [1, 2], '2026-03-02': day({}) });
   expect(ev.map((e) => e.kind === 'usage-day' && e.day)).toEqual(['2026-03-02']);
   expect(st[0].badLines).toBe(1);
+});
+
+// I-2: one vault root per agent home. An excluded home's root must not count, and with any exclusion a root that
+// cannot be attributed is skipped too (fail closed). Root names follow Sanduhr: on Windows a Claude root is the
+// home's folder name under the user profile; on the Mac it is 16 hex of the SHA-256 of the lowercased path.
+describe('vault roots attributed to agent homes', () => {
+  let profile: string;
+  beforeEach(() => {
+    profile = mkdtempSync(join(tmpdir(), 'cw-vprof-'));
+    vi.stubEnv('HOME', profile); vi.stubEnv('USERPROFILE', profile); vi.stubEnv('LOCALAPPDATA', join(profile, 'local'));
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  const macId = (p: string) => createHash('sha256').update(resolve(p).toLowerCase()).digest('hex').slice(0, 16);
+  const setup = () => {
+    const v = mkdtempSync(join(tmpdir(), 'cw-vault-'));
+    const excludedHome = join(profile, 'elsewhere', 'claude-hidden');     // Mac form root
+    const personalHome = join(profile, '.claude-mine');                    // Windows form root
+    const shard = (d: string, total: number) => ({ 'rollups-2026-03.json': { schema_version: 1, days: { [d]: day({ total, input: total, output: 0 }) } } });
+    root(v, macId(excludedHome), {}, shard('2026-03-01', 100));
+    root(v, '.claude-mine', {}, shard('2026-03-02', 20));
+    root(v, 'feedfacefeedface', {}, shard('2026-03-03', 3));               // matches no home
+    const homes: VaultHome[] = [
+      { agent: 'claude', path: excludedHome, tag: 'excluded' },
+      { agent: 'claude', path: personalHome, tag: 'personal' },
+    ];
+    return { v, homes };
+  };
+  const run = async (v: string, homes?: VaultHome[]) => {
+    const st: SourceStatus[] = [];
+    const ev: Event[] = [];
+    for await (const e of readSanduhr(v, 2026, st, homes)) ev.push(e);
+    return { st, ev, days: ev.map((e) => (e.kind === 'usage-day' ? e.day : '')).sort() };
+  };
+
+  it('with an exclusion, only the personal root counts; both skips are counted as numbers', async () => {
+    const { v, homes } = setup();
+    const { st, days } = await run(v, homes);
+    expect(days).toEqual(['2026-03-02']);
+    expect(st[0]).toMatchObject({ status: 'read', events: 1, rootsExcluded: 1, rootsUnattributed: 1 });
+    expect(JSON.stringify(st)).not.toContain('claude');
+  });
+
+  it('without an exclusion, all three roots count, as before', async () => {
+    const { v, homes } = setup();
+    const { st, days } = await run(v, homes.map((h) => ({ ...h, tag: 'personal' as const })));
+    expect(days).toEqual(['2026-03-01', '2026-03-02', '2026-03-03']);
+    expect(st[0].rootsExcluded).toBeUndefined();
+    expect(st[0].rootsUnattributed).toBeUndefined();
+    expect((await run(v)).days).toEqual(['2026-03-01', '2026-03-02', '2026-03-03']);
+  });
+
+  it('the codex root folds every Codex home: one excluded Codex home skips it', async () => {
+    const v = mkdtempSync(join(tmpdir(), 'cw-vault-'));
+    root(v, 'codex', { agent: 'codex' }, { 'rollups-2026-03.json': { schema_version: 1, days: { '2026-03-04': day({}) } } });
+    const codex = (tag: 'personal' | 'excluded'): VaultHome[] => [
+      { agent: 'codex', path: join(profile, '.codex'), tag: 'personal' }, { agent: 'codex', path: join(profile, 'cx2'), tag }];
+    expect((await run(v, codex('excluded'))).st[0]).toMatchObject({ events: 0, rootsExcluded: 1 });
+    expect((await run(v, codex('personal'))).days).toEqual(['2026-03-04']);
+    // an exclusion elsewhere and no Codex home known: the codex root is unattributable
+    expect((await run(v, [{ agent: 'claude', path: join(profile, '.claude'), tag: 'excluded' }])).st[0])
+      .toMatchObject({ events: 0, rootsUnattributed: 1 });
+  });
+
+  it('collect walls the vault by config homes', async () => {
+    const vault = process.platform === 'win32' ? join(profile, 'local', 'Sanduhr', 'vault') : join(profile, 'Library', 'Application Support', 'Sanduhr', 'vault');
+    mkdirSync(vault, { recursive: true });
+    const work = join(profile, '.claude-work');
+    root(vault, macId(work), {}, { 'rollups-2026-03.json': { schema_version: 1, days: { '2026-03-05': day({}) } } });
+    root(vault, '.claude-play', {}, { 'rollups-2026-03.json': { schema_version: 1, days: { '2026-03-06': day({}) } } });
+    const base = { roots: [], configDirs: [], emails: ['me@example.com'], tags: { folders: {}, repos: {} } };
+    const go = (homesCfg: Record<string, 'personal' | 'excluded'>) => collect({ year: 2026, tz: 'UTC', cfg: { ...base, homes: homesCfg },
+      homes: { claude: [], codex: [], antigravity: null } });
+    const cut = await go({ [work]: 'excluded', [join(profile, '.claude-play')]: 'personal' });
+    expect(cut.events.filter((e) => e.kind === 'usage-day').map((e) => (e as any).day)).toEqual(['2026-03-06']);
+    const all = await go({ [work]: 'personal' });
+    expect(all.events.filter((e) => e.kind === 'usage-day').map((e) => (e as any).day).sort()).toEqual(['2026-03-05', '2026-03-06']);
+  });
 });

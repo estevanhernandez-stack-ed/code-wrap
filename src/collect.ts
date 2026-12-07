@@ -6,7 +6,7 @@ import { ProjectResolver } from './project.js';
 import { readClaude, claudeDirs, type ClaudeDir } from './readers/claude.js';
 import { readCodex, codexHomes } from './readers/codex.js';
 import { readAntigravity, antigravityHome } from './readers/antigravity.js';
-import { readSanduhr, sanduhrVault } from './readers/sanduhr.js';
+import { readSanduhr, sanduhrVault, type VaultHome } from './readers/sanduhr.js';
 import { readDecisions } from './readers/decisions.js';
 import { readGit, discoverRepos, defaultEmails } from './readers/git.js';
 import { WORK_NAME } from './types.js';
@@ -57,7 +57,13 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   for (const r of discoverRepos([...cfg.roots, ...(o.extraRoots ?? [])])) projects.addRoot(r);
   const emails = cfg.emails.length ? cfg.emails : defaultEmails();
   await drain(readGit(projects.repoRoots(), emails, o.year, o.tz, projects, statuses));
-  const extra = o.extraReaders ?? [({ year, statuses }) => readSanduhr(sanduhrVault(), year, statuses),
+  // Vault roots are attributed to the homes found here plus every home named in config `homes`, so an excluded home
+  // that was not found as an agent home still walls its root. The paths are compared locally and never written.
+  const vaultHomes: VaultHome[] = [...claude.map((d): VaultHome => ({ agent: 'claude', path: d.path, tag: d.tag })),
+    ...codex.map((p): VaultHome => ({ agent: 'codex', path: p, tag: homeTagFor(cfg, p) })),
+    ...(agy ? [{ agent: 'antigravity' as const, path: agy, tag: agyTag }] : []),
+    ...Object.entries(cfg.homes ?? {}).map(([p, tag]): VaultHome => ({ agent: 'claude', path: p, tag }))];
+  const extra = o.extraReaders ?? [({ year, statuses }) => readSanduhr(sanduhrVault(), year, statuses, vaultHomes),
     ({ year, tz, statuses }) => readDecisions(o.decisionsFile, year, tz, cfg, statuses)];
   for (const r of extra) await drain(r({ year: o.year, tz: o.tz, projects, statuses }));
   // A project is one tag everywhere: the strongest any of its events carries. This is what makes a project
