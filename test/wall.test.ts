@@ -76,13 +76,13 @@ it('a project touched from a work home and a personal home is work in every even
   expect(personal.length).toBeGreaterThan(0);
 });
 
-it('wall is false when a discovered home is untagged, and when no home is work', async () => {
+it('wall is false when a discovered home is untagged; personal-only homes are walled', async () => {
   const a = claudeHome('cfg-a', join(home, 'x'), 's1');
   const b = claudeHome('cfg-b', join(home, 'y'), 's2');
   const run = (homes: Config['homes']) => collect({ year: 2026, tz: 'UTC', homes: homesOf([a, b]), extraReaders: [], cfg: base({ homes }) });
   expect((await run({ [a]: 'work', [b]: 'personal' })).wall).toBe(true);
   expect((await run({ [a]: 'work' })).wall).toBe(false);                   // b untagged
-  expect((await run({ [a]: 'personal', [b]: 'personal' })).wall).toBe(false);  // none is work
+  expect((await run({ [a]: 'personal', [b]: 'personal' })).wall).toBe(true);   // no work home needed
   expect((await run(undefined)).wall).toBe(false);
 });
 
@@ -158,4 +158,58 @@ it('collect never writes a work names map unless asked, and sources writes nothi
   expect(out.join('\n')).toContain('Work names kept on this machine');
   expect(readFileSync(join(home, 'e.json'), 'utf8')).not.toContain('acme-widget');
   void repo;
+});
+
+it('zero discovered homes is not walled, even with a work key in homes', async () => {
+  const f = await collect({ year: 2026, tz: 'UTC', homes: homesOf([]), extraReaders: [], cfg: base({ homes: { [join(home, 'ghost')]: 'work' } }) });
+  expect(f.wall).toBe(false);
+});
+
+it('an excluded Codex home is not read, adds nothing to excluded, and reports excluded', async () => {
+  const repo = makeRepo(join(home, 'code', 'cx-app'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': lines(2) } }]);
+  const cx = join(home, 'codex-x');
+  mkdirSync(join(cx, 'sessions'), { recursive: true });
+  const l = (o: object) => JSON.stringify(o);
+  writeFileSync(join(cx, 'sessions', 'rollout-abc.jsonl'), [
+    l({ type: 'session_meta', payload: { id: 'abc', cwd: repo } }),
+    l({ type: 'event_msg', timestamp: '2026-03-02T10:00:00.000Z', payload: { type: 'user_message' } }),
+  ].join('\n') + '\n');
+  const f = await collect({ year: 2026, tz: 'UTC', homes: { claude: [], codex: [cx], antigravity: null }, extraReaders: [],
+    cfg: base({ homes: { [cx]: 'excluded' } }) });
+  expect(f.events.filter((e) => e.kind === 'turn')).toHaveLength(0);
+  expect(f.excluded).toEqual([]);
+  expect(f.sources.find((s) => s.name === 'codex')?.status).toBe('excluded');
+  expect(f.wall).toBe(true);
+});
+
+it('a folder-excluded repo loses every event from every reader, and its names and icons entries', async () => {
+  const repo = makeRepo(join(home, 'code', 'secret-app'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': lines(2) } }]);
+  makeRepo(join(home, 'code', 'plain-app'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': lines(3) } }]);
+  const c = claudeHome('cfg-me', repo, 'sx');
+  const names = join(home, 'names.json'), icons = join(home, 'icons.json');
+  // an earlier run, before the exclusion, left entries for this repo
+  const cfgOk = base({ roots: [join(home, 'code')], homes: { [c]: 'personal' } });
+  const first = await collect({ year: 2026, tz: 'UTC', homes: homesOf([c]), extraReaders: [], cfg: cfgOk, namesPath: names, iconsPath: icons });
+  const sid = (first.events.find((e) => 'project' in e && e.kind === 'commit') as any).project.id as string;
+  writeFileSync(names, JSON.stringify({ [sid]: 'secret-app' }));
+  writeFileSync(icons, JSON.stringify({ [sid]: { path: join(repo, 'icon.png'), root: repo } }));
+  const f = await collect({ year: 2026, tz: 'UTC', homes: homesOf([c]), extraReaders: [], namesPath: names, iconsPath: icons,
+    cfg: { ...cfgOk, tags: { folders: { [repo]: 'excluded' }, repos: {} } } });
+  expect(f.events.some((e) => 'project' in e && e.project.id === sid)).toBe(false);
+  expect(f.excluded).toContain(sid);
+  expect(JSON.parse(readFileSync(names, 'utf8'))[sid]).toBeUndefined();
+  expect(JSON.parse(readFileSync(icons, 'utf8'))[sid]).toBeUndefined();
+  expect(JSON.stringify(f)).not.toContain('secret-app');
+  expect(f.events.some((e) => 'project' in e)).toBe(true);   // the other repo is still there
+});
+
+it('run --scope work with no wall exits 2 before writing anything', async () => {
+  const a = claudeHome('.claude', join(home, 'x'), 's1');
+  void a;
+  mkdirSync(join(home, '.coding-wrapped'), { recursive: true });
+  writeFileSync(join(home, '.coding-wrapped', 'config.json'), JSON.stringify({ emails: ['me@example.com'] }));
+  const out: string[] = [];
+  expect(await main(['run', '--scope', 'work', '--year', '2026', '--no-browser'], (s) => out.push(s))).toBe(2);
+  expect(out).toEqual(['A split report needs a tenant wall: tag every agent home as work or personal in config `homes`. Run `coding-wrapped sources` to see which are untagged.']);
+  expect(existsSync(join(home, '.coding-wrapped', '2026'))).toBe(false);
 });

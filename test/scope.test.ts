@@ -253,3 +253,13 @@ it('end to end: collect with the opt-in, then crunch --scope work unmasks and --
   expect(read(w).names).toEqual([REAL]);
   expect(readFileSync(crunchFile(ev, { tz: 'UTC', namesPaths: null, scope: 'personal', out: join(home, 'p.json') }), 'utf8')).not.toContain(REAL);
 });
+
+it('a single-file crunch drops events whose id the file lists as excluded', () => {
+  const f = walled();
+  const victim = (f.events.find((e) => 'project' in e && e.project.tag === 'personal') as any).project.id as string;
+  const all = crunch(write('a.json', f), { out: join(home, 'a-out.json') });
+  const cut = crunch(write('b.json', { ...f, excluded: [victim] }), { out: join(home, 'b-out.json') });
+  const without = crunch(write('c.json', { ...f, events: f.events.filter((e) => !('project' in e) || e.project.id !== victim) }), { out: join(home, 'c-out.json') });
+  expect(cut.cards.map((c: any) => c.data)).toEqual(without.cards.map((c: any) => c.data));
+  expect(JSON.stringify(cut.cards)).not.toEqual(JSON.stringify(all.cards));
+});

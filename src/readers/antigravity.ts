@@ -39,6 +39,7 @@ export async function* readAntigravity(home: string | undefined, year: number, t
   const status: SourceStatus = { name: 'antigravity', status: home ? 'read' : 'not-found', events: 0, badLines: 0 };
   statuses.push(status);
   if (!home) return;
+  if (sourceTag === 'excluded') { status.status = 'excluded'; return; }   // an excluded home is not read at all
   const counter = { bad: 0 };
   let readable = 0;
   let failure: string | undefined;

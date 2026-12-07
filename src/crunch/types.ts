@@ -40,7 +40,7 @@ export interface WrappedReport {
   scope: Scope;                      // which tenant the report covers; older files lack it and read as 'all'
   through: string; generatedAt: string; tz: string;
   cards: Card[];                     // only cards whose data exists, in order
-  names: string[];                   // every personal project name that appears on a card (for review)
+  names: string[];                   // every personal project name on a card, plus work names revealed in a work report (for review)
   sources: { name: string; status: string; since?: string; events: number }[];
   projectIcons: Record<string, string>;   // project id -> data URL; only personal projects shown by real name, else {}
   standIns?: string[];               // the names in `names` still shown as crunch pseudonyms; absent in older files

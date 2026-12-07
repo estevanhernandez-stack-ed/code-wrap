@@ -50,7 +50,7 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
     ...codex.map((p) => ({ path: p, tagged: homeTagFor(cfg, p) !== undefined })),
     ...(agy ? [{ path: agy, tagged: agyTag !== undefined }] : [])];
   const untaggedHomes = discovered.filter((h) => !h.tagged).map((h) => basename(h.path));
-  const wall = untaggedHomes.length === 0 && Object.values(cfg.homes ?? {}).includes('work');
+  const wall = discovered.length > 0 && untaggedHomes.length === 0;
   await drain(readClaude(claude, o.year, o.tz, projects, statuses));
   await drain(readCodex(codex, o.year, o.tz, projects, statuses, (h) => homeTagFor(cfg, h)));
   await drain(readAntigravity(agy, o.year, o.tz, projects, statuses, agyTag));
@@ -63,12 +63,19 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   // A project is one tag everywhere: the strongest any of its events carries. This is what makes a project
   // touched from a work home work in every event, including those read from a personal home or from git.
   const finalTag = new Map<string, Tag>();
+  for (const id of projects.excludedIds()) finalTag.set(id, 'excluded');
   for (const e of events) if ('project' in e) finalTag.set(e.project.id, strongest(finalTag.get(e.project.id), e.project.tag));
-  for (let i = 0; i < events.length; i++) {
-    const e = events[i];
-    if ('project' in e && finalTag.get(e.project.id) !== e.project.tag)
-      events[i] = { ...e, project: { ...e.project, tag: finalTag.get(e.project.id)! } } as Event;
+  // An id that is excluded anywhere loses every event, whichever reader saw it. Dropped, never retagged:
+  // excluded events would pass the scrub below with their real names.
+  const kept: Event[] = [];
+  for (const e of events) {
+    if (!('project' in e)) { kept.push(e); continue; }
+    const tag = finalTag.get(e.project.id)!;
+    if (tag === 'excluded') continue;
+    kept.push(tag === e.project.tag ? e : { ...e, project: { ...e.project, tag } } as Event);
   }
+  events.length = 0;
+  events.push(...kept);
   // Work names never leave the machine, and personal names are masked unless asked otherwise.
   // Real personal names go to the local map only, never into the events file.
   const maskPersonal = !o.keepNames && cfg.maskNames !== false;

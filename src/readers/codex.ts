@@ -43,8 +43,10 @@ export async function* readCodex(homes: string[], year: number, tz: string, proj
   const counter = { bad: 0 };
   let readable = 0;
   let failure: string | undefined;
+  let skipped = 0;
   for (const home of homes) {
     const sourceTag = homeTag?.(home);
+    if (sourceTag === 'excluded') { skipped++; continue; }   // an excluded home is not read at all
     let files: string[];
     try { files = [...rollouts(join(home, 'sessions'))]; } catch (e) { failure = (e as Error).constructor.name; continue; }
     for (const file of files) {
@@ -103,6 +105,7 @@ export async function* readCodex(homes: string[], year: number, tz: string, proj
     }
     }
   }
-  if (failure && readable === 0) { status.status = 'failed'; status.error = failure; }
+  if (homes.length && skipped === homes.length) status.status = 'excluded';
+  else if (failure && readable === 0) { status.status = 'failed'; status.error = failure; }
   status.badLines = counter.bad;
 }

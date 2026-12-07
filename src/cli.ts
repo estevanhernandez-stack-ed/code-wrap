@@ -103,7 +103,8 @@ const scopeOf = (v: CliValues): Scope | undefined =>
 const BAD_SCOPE = '--scope must be all, personal or work.';
 export const reportName = (year: number, scope: Scope) => `wrapped-${year}${scope === 'all' ? '' : `-${scope}`}.json`;
 
-/** Source rows for a split report, rebuilt from the kept events so coverage never reflects the other tenant. */
+/** Source rows for a split report, rebuilt from the kept events so coverage never reflects the other tenant.
+ *  Only `read` rows are emitted, and coverage starts at the earliest kept event, not the reader's log window. */
 function scopedSources(events: Event[]): SourceStatus[] {
   const rows = new Map<string, SourceStatus>();
   const add = (name: string, at: string) => {
@@ -144,7 +145,7 @@ function embedIcons(r: WrappedReport, unmasked: Set<string>, workIds: Set<string
 function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: string; standIns: number; icons: number } {
   const files = loadEventsFiles(typeof inputs === 'string' ? [inputs] : inputs);
   if (!files.length) throw new Error('no events files found');
-  const f = files.length === 1 ? files[0] : mergeEvents(files);
+  const f = files.length === 1 ? { ...files[0], events: files[0].events.filter((e) => !('project' in e) || !(files[0].excluded ?? []).includes(e.project.id)) } : mergeEvents(files);
   const scope = o.scope ?? 'all';
   if (scope !== 'all' && f.wall !== true) throw new WallError(WALL_MESSAGE);
   const tz = o.tz ?? tzNow();
@@ -214,9 +215,9 @@ commands.sources = async (_rest, v, print) => {
     print(`${s.name.padEnd(28)} ${s.status.padEnd(10)} ${String(s.events).padStart(8)} events  since ${s.earliest?.slice(0, 10) ?? '-'}${s.badLines ? `  (${s.badLines} unreadable lines)` : ''}`);
   if (stats.defaulted) print(`${stats.defaulted} projects have no tag and count as ${stats.defaultTag}. Tag them in config.json, or run collect with --work-surface on a work machine.`);
   // Homes by their last path segment only, never the full path.
-  if (wall.wall) print('Tenant wall: proper. Every agent home is tagged and one is work, so --scope personal and --scope work are available.');
-  else if (wall.untaggedHomes.length) print(`Tenant wall: not set. Untagged homes: ${wall.untaggedHomes.join(', ')}. Add each to config.json as "homes": { "<full path of the home>": "work" } (or "personal"), with at least one work.`);
-  else print('Tenant wall: not set. No home is tagged work. Add "homes": { "<full path of the home>": "work" } to config.json.');
+  if (wall.wall) print('Tenant wall: proper. Every agent home found is tagged, so --scope personal and --scope work are available.');
+  else if (wall.untaggedHomes.length) print(`Tenant wall: not set. Untagged homes: ${wall.untaggedHomes.join(', ')}. Add each to config.json as "homes": { "<full path of the home>": "work" } (or "personal" or "excluded").`);
+  else print('Tenant wall: not set. No agent home was found on this machine, so there is nothing to wall.');
   if (wall.keepWorkNames) print('Work names kept on this machine, in ~/.coding-wrapped/work-names.json. They show only in a --scope work report.');
   print('Tags and emails: ~/.coding-wrapped/config.json');
   return 0;
@@ -250,8 +251,9 @@ commands.run = async (_rest, v, print) => {
   if (!scope) { print(BAD_SCOPE); return 2; }
   const o = collectOpts(v);
   const dir = join(homedir(), '.coding-wrapped', String(o.year));
-  mkdirSync(dir, { recursive: true });
   const f = await collect(o);
+  if (scope !== 'all' && f.wall !== true && !list(v.with).length) { print(WALL_MESSAGE); return 2; }   // before anything is written
+  mkdirSync(dir, { recursive: true });
   const ev = join(dir, `events-${f.host}-${o.year}.json`);
   writeFileSync(ev, JSON.stringify(f));
   for (const s of f.sources) print(`  ${s.name}: ${s.status}${s.earliest ? `, since ${s.earliest.slice(0, 10)}` : ''}`);
