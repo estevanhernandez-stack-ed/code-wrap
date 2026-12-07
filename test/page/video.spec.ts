@@ -30,7 +30,6 @@ test('records a vertical video of every card', async ({ page }) => {
   await page.goto('/');
   await ready(page);
   const info = await record(page);
-  console.log('video path', info.ext, 'duration', info.d);
   expect(info.w).toBe(1080);
   expect(info.h).toBe(1920);
   expect(Math.abs(info.d - info.cards * 2)).toBeLessThan(1);
@@ -59,7 +58,6 @@ for (const theme of ['dark', 'light'] as const) {
       const got = Array.from(ctx.getImageData(4, 4, 1, 1).data.slice(0, 3));
       return { want, got, ext };
     });
-    console.log('bg', r.want, 'got', r.got);
     for (let k = 0; k < 3; k++) expect(Math.abs(r.got[k] - r.want[k])).toBeLessThan(4);   // measured diff is 2 or less; a hard-coded #000 reads 7 or more in dark
   });
 }
@@ -96,7 +94,6 @@ test('Export video downloads a file of the right length and frees the button', a
   await expect(page.locator('#status')).toHaveText('');
   const dur = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).toString().trim());
   const cards = await page.evaluate(() => (window as any).__report.cards.length);
-  console.log('video file', name, 'duration', dur, 'cards', cards);
   expect(Math.abs(dur - cards * 2)).toBeLessThan(1);
   for (const t of [0.15, 1.0, 2.15, dur - 0.5])
     execFileSync('ffmpeg', ['-y', '-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', `${OUT}/frame-${t.toFixed(2)}.png`]);
@@ -112,7 +109,6 @@ test('without WebCodecs the recorder path makes a webm of the same size and leng
   await page.goto('/');
   await ready(page);
   const info = await record(page);
-  console.log('video path', info.ext, 'duration', info.d);
   expect(info.ext).toBe('webm');
   expect(info.w).toBe(1080);
   expect(info.h).toBe(1920);

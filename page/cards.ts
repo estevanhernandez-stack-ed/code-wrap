@@ -237,20 +237,19 @@ const BODY: Record<Card['id'], Body> = {
   },
 
   archetype: (d) => {
-    const night = d.name === 'Night Shift Architect';
     const hourly = (d.hourly as number[] | undefined) ?? Array(24).fill(0);
     const peak = hourly.indexOf(Math.max(...hourly));
+    const f = archetypeFigure(d as { name: string; hourly?: number[]; nightShare?: number });
+    const night = f?.night === true;
     const words = String(d.name).split(' ');
     const name = words.map((w, i) => `<span class="w${i === words.length - 1 ? ' kw' : ''}">${esc(w)}${i === words.length - 1 ? '.' : ''}</span>`).join(' ');
-    const fig = night ? pct(d.nightShare ?? 0) : hour(peak);
-    const after = night ? '9 PM to 4 AM' : 'peak hour';
     return `<p class="kicker"><span>You are a</span></p>
       <h1 class="arch">${name}</h1>
-      <div class="dial only-dark">${dial(hourly, night ? (h) => h >= 21 || h < 4 : (h) => h === peak)}
-        <div class="center"><div class="center-big" style="--fs:${fit(fig, 176, 430)}px">${fig.replace(' ', '&nbsp;')}</div><div class="center-label">${after}</div></div></div>
-      <div class="meter slab only-light${night ? '' : ' no-pie'}" style="--share:${Number(d.nightShare ?? 0).toFixed(4)}">
+      <div class="dial only-dark">${dial(hourly, night ? (h) => h >= 21 || h < 4 : f ? (h) => h === peak : () => false)}
+        ${f ? `<div class="center"><div class="center-big" style="--fs:${fit(f.fig, 176, 430)}px">${f.fig.replace(' ', '&nbsp;')}</div><div class="center-label">${f.after}</div></div>` : ''}</div>
+      ${f ? `<div class="meter slab only-light${night ? '' : ' no-pie'}" style="--share:${Number(d.nightShare ?? 0).toFixed(4)}">
         ${night ? '<div class="pie" aria-hidden="true"></div>' : ''}
-        <div><div class="pct" style="--fs:${fit(fig, 176, night ? 400 : 700)}px">${fig.replace(' ', '&nbsp;')}</div><div class="after">${night ? 'of your hours<br>came 9 PM to 4 AM' : 'your peak hour'}</div></div></div>
+        <div><div class="pct" style="--fs:${fit(f.fig, 176, night ? 400 : 700)}px">${f.fig.replace(' ', '&nbsp;')}</div><div class="after">${night ? 'of your hours<br>came 9 PM to 4 AM' : 'your peak hour'}</div></div></div>` : ''}
       <p class="reason"><b>${esc(d.reason)}.</b> <span class="tagline">${esc(d.tagline ?? '')}</span></p>`;
   },
 
@@ -275,6 +274,16 @@ const sourceName = (id: string) => SOURCE[id.split(':')[0]] ?? id;
 const fmtSince = (d: string) => new Date(d.slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 /** "Claude Code since Jan 2, Codex since Mar 1, git since Jan 2", dot-separated. Several folders of one agent merge into one item. */
+/** The archetype card's big figure: the night share for the night archetype, else the peak hour. With no hours at
+ *  all there is no peak, so null: the card hides the figure rather than show 12 AM. */
+export function archetypeFigure(d: { name: string; hourly?: number[]; nightShare?: number }): { fig: string; after: string; night: boolean } | null {
+  if (d.name === 'Night Shift Architect') return { fig: pct(d.nightShare ?? 0), after: '9 PM to 4 AM', night: true };
+  const hourly = d.hourly ?? [];
+  const max = Math.max(0, ...hourly);
+  if (!(max > 0)) return null;
+  return { fig: hour(hourly.indexOf(max)), after: 'peak hour', night: false };
+}
+
 export function sourcesLine(r: Pick<WrappedReport, 'sources'>): string {
   const by = new Map<string, { read: boolean; since?: string; status: string }>();
   for (const s of r.sources) {

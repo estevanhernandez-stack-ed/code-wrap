@@ -57,7 +57,6 @@ test('narrated export posts the reviewed zip and downloads an mp4 of the right l
   await expect(page.locator('#status')).toHaveText('');
   const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height:format=duration', '-of', 'json', file]).toString());
   const dur = Number(info.format.duration);
-  console.log('narrated video duration', dur, 'cards', ids.length, JSON.stringify(info.streams));
   expect(info.streams.find((s: any) => s.codec_type === 'video')).toMatchObject({ width: 1080, height: 1920 });
   expect(Math.abs(dur - ids.length * 2)).toBeLessThan(1);   // silent: no key in the test server's env
   for (const t of [0.15, 3.0])

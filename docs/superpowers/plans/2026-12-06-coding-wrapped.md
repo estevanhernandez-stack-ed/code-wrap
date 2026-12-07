@@ -6,13 +6,13 @@
 
 **Architecture:** Three stages with file boundaries between them: readers emit events (`events-<host>-<year>.json`), a pure crunch step turns events into `wrapped-<year>.json`, and a prebuilt static page served on loopback renders the cards and does the exports. Readers are one module per source behind one interface. Privacy is enforced in data, not UI: excluded sources never become events, work project names are scrubbed during crunch.
 
-**Tech Stack:** Node 22.13+ (for `node:sqlite` and `parseArgs`), TypeScript 5, Vitest, Vite (page build), `html-to-image` (card PNGs), `fflate` (zip), `mp4-muxer` (WebCodecs mp4), Playwright (page snapshots), ffmpeg (optional, path 2).
+**Tech Stack:** Node 20.11+ (`node:sqlite` is optional, used on 22.13+ when present), TypeScript 5, Vitest, Vite (page build), `html-to-image` (card PNGs), `fflate` (zip), `mp4-muxer` (WebCodecs mp4), Playwright (page snapshots), ffmpeg (optional, path 2).
 
 **Spec:** `docs/superpowers/specs/2026-12-06-coding-wrapped-design.md`. Dashboard project ARL0MQV6FDTe1oHO4qio; decision 9RWnm4TRf6NGDD7ExYAi (coverage gotcha) post-dates the spec and is folded in here.
 
 ## Global Constraints
 
-- Node `>=22.13`. ESM only (`"type": "module"`). CLI has one runtime npm dependency, fflate only; the page's dependencies are bundled at build time.
+- Node `>=20.11`, matching package.json; `node:sqlite` is optional (22.13+), imported dynamically and degraded without. ESM only (`"type": "module"`). CLI has one runtime npm dependency, fflate only; the page's dependencies are bundled at build time.
 - Nothing leaves the machine: the server binds `127.0.0.1` only; no telemetry; no network calls except ElevenLabs on the ffmpeg path when the user sets `ELEVENLABS_API_KEY`.
 - Every reader is read-only on its source files. Open with read flags only; never write beside a log.
 - A malformed line is skipped and counted, never thrown.
