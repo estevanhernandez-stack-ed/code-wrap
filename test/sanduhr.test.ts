@@ -134,3 +134,21 @@ it('backfills per agent: only codex has transcript coverage, so all claude vault
   expect(m.usageBackfill).toEqual({ tokens: 310, since: '2026-09-05', biggestDay: { day: '2026-09-25', tokens: 200 } });
   expect(m.tokens).toBe(310);
 });
+
+it('counts impossible days inside the shard month without throwing, and keeps the good ones', async () => {
+  const { st, ev } = await one({ '2026-03-45': day({}), '2026-03-00': day({}), '2026-03-10': day({}) });
+  expect(ev.map((e) => e.kind === 'usage-day' && e.day)).toEqual(['2026-03-10']);
+  expect(st[0]).toMatchObject({ status: 'read', badLines: 2 });
+});
+
+it('ignores a rollups file whose month is outside 01-12', async () => {
+  const { st, ev } = await one({ '2026-13-01': day({}) }, 'rollups-2026-13.json');
+  expect(ev).toHaveLength(0);
+  expect(st[0]).toMatchObject({ status: 'read', badLines: 0 });
+});
+
+it('counts an array day entry as bad', async () => {
+  const { st, ev } = await one({ '2026-03-01': [1, 2], '2026-03-02': day({}) });
+  expect(ev.map((e) => e.kind === 'usage-day' && e.day)).toEqual(['2026-03-02']);
+  expect(st[0].badLines).toBe(1);
+});

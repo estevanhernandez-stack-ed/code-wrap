@@ -28,7 +28,8 @@ const validDay = (d: NonNullable<Shard['days']>[string]): boolean => {
 // A real calendar date whose year and month match the shard file's YYYY-MM.
 const realDay = (day: string, ym: string): boolean => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.slice(0, 7) !== ym) return false;
-  return new Date(Date.parse(day + 'T00:00:00Z')).toISOString().slice(0, 10) === day;
+  const t = Date.parse(day + 'T00:00:00Z');
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === day;
 };
 
 export async function* readSanduhr(vault: string | undefined, year: number, statuses: SourceStatus[]): AsyncGenerator<Event> {
@@ -49,7 +50,7 @@ export async function* readSanduhr(vault: string | undefined, year: number, stat
     if (!agent) continue;
     const id = createHash('sha256').update(hostname().toLowerCase() + ':' + root).digest('hex').slice(0, 12);
     let files: string[] = [];
-    try { files = readdirSync(join(vault, root)).filter((f) => /^rollups-\d{4}-\d{2}\.json$/.test(f) && f.slice(8, 12) === String(year)).sort(); }
+    try { files = readdirSync(join(vault, root)).filter((f) => /^rollups-\d{4}-(0[1-9]|1[0-2])\.json$/.test(f) && f.slice(8, 12) === String(year)).sort(); }
     catch { status.badLines++; continue; }
     for (const f of files) {
       let shard: Shard;
@@ -57,7 +58,7 @@ export async function* readSanduhr(vault: string | undefined, year: number, stat
       if (!shard || typeof shard !== 'object') { status.badLines++; continue; }
       if ((shard.schema_version ?? 1) > 1) { status.status = 'failed'; status.error = 'SchemaVersion'; continue; }
       for (const [day, d] of Object.entries(shard.days ?? {})) {
-        if (!realDay(day, f.slice(8, 15)) || !d || typeof d !== 'object' || !validDay(d)) { status.badLines++; continue; }
+        if (!realDay(day, f.slice(8, 15)) || !d || typeof d !== 'object' || Array.isArray(d) || !validDay(d)) { status.badLines++; continue; }
         const input = d.input ?? 0, output = d.output ?? 0, total = d.total ?? 0;
         const legacy = input + output === 0 && total > 0;
         status.events++;
