@@ -37,7 +37,7 @@ Options:
   --names <file>    crunch: names map from another machine (repeatable)
   --tz <zone>       crunch: time zone (default: this machine's)
   --keep-names      collect: keep personal project names in the file (default: masked)
-  --work-surface    collect: projects with no tag count as work on this machine
+  --work-surface    collect, crunch: projects with no tag count as work on this machine
   --host <label>    name this machine in the events file (default: hostname)
   --with <f|dir>    run: also merge these events files (repeatable)
   --port <n>        open/run: port for the local server (default: any free port)
@@ -55,9 +55,13 @@ const tzNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const yearOf = (v: CliValues) => Number(v.year ?? new Date().getFullYear());
 const list = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
 // One place that turns flags into CollectOptions, shared by collect, sources and run.
-export const collectOpts = (v: CliValues) => {
+const configFor = (v: CliValues): Config => {
   const cfg = loadConfig();
   if (v['work-surface']) cfg.defaultTag = 'work';
+  return cfg;
+};
+export const collectOpts = (v: CliValues) => {
+  const cfg = configFor(v);
   return { year: yearOf(v), tz: tzNow(), cfg, extraRoots: list(v.root),
     extraConfigDirs: list(v['config-dir']), host: typeof v.host === 'string' ? v.host : undefined,
     keepNames: v['keep-names'] === true, namesPath: namesPath(),
@@ -116,7 +120,7 @@ commands.crunch = async (rest, v, print) => {
   const names = list(v.names);
   const { path, standIns } = crunchCore(rest, { out: typeof v.out === 'string' ? v.out : undefined,
     tz: typeof v.tz === 'string' ? v.tz : undefined, namesPaths: [namesPath(), ...names],
-    decisionsPath: typeof v.decisions === 'string' ? v.decisions : undefined });
+    decisionsPath: typeof v.decisions === 'string' ? v.decisions : undefined, cfg: configFor(v) });
   print(`Wrote ${path}`);
   if (standIns) print(`${standIns} ${standIns === 1 ? 'project shows' : 'projects show'} a stand-in name. Pass --names <file> from the machine that saw them to show real names.`);
   return 0;

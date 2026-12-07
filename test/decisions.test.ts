@@ -1,9 +1,11 @@
-import { it, expect } from 'vitest';
+import { it, expect, vi, afterEach } from 'vitest';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { collect } from '../src/collect.js';
+import { readNameMap } from '../src/names.js';
 import { readDecisions } from '../src/readers/decisions.js';
-import { crunchFile } from '../src/cli.js';
+import { crunchFile, main } from '../src/cli.js';
 import { pseudonym } from '../src/pseudonym.js';
 import { computeMetrics } from '../src/crunch/metrics.js';
 import type { Config } from '../src/config.js';
@@ -105,4 +107,42 @@ it('crunch without decisionsPath leaves decisionTitles empty', () => {
   const d = mk();
   const r = JSON.parse(readFileSync(crunchFile(evFile(d), { out: join(d, 'o.json'), tz: 'UTC', namesPaths: null }), 'utf8'));
   expect(r.decisionTitles).toEqual([]);
+});
+
+afterEach(() => { vi.unstubAllEnvs(); });
+
+it('a repo-name key matches the decision project name case-insensitively', async () => {
+  const f = write([{ createdAt: '2026-04-01T10:00:00Z', decision: 'WORKTITLE', projectName: 'Client-App' }]);
+  const c = cfg({ tags: { folders: {}, repos: { 'client-app': 'work' } } });
+  const { ev } = await run(f, c);
+  expect((ev[0] as Extract<Event, { kind: 'decision' }>).project).toMatchObject({ name: 'a work project', tag: 'work' });
+  const d = mk();
+  const r = JSON.parse(readFileSync(crunchFile(evFile(d), { out: join(d, 'o.json'), tz: 'UTC', namesPaths: null, decisionsPath: f, cfg: c }), 'utf8'));
+  expect(r.decisionTitles).not.toContain('WORKTITLE');
+});
+
+it('crunch --work-surface leaves untagged decision titles out; without it they are included', async () => {
+  const d = mk();
+  const home = join(d, 'home');
+  vi.stubEnv('HOME', home); vi.stubEnv('USERPROFILE', home); vi.stubEnv('LOCALAPPDATA', join(d, 'local'));
+  const dec = write([{ createdAt: '2026-04-01T10:00:00Z', decision: 'UNTAGGED-TITLE' }], d);
+  const ev = evFile(d);
+  const crunch = async (extra: string[], out: string) => {
+    expect(await main(['crunch', ev, '--decisions', dec, '--tz', 'UTC', '--out', out, ...extra], () => {})).toBe(0);
+    return JSON.parse(readFileSync(out, 'utf8')).decisionTitles as string[];
+  };
+  expect(await crunch([], join(d, 'a.json'))).toContain('UNTAGGED-TITLE');
+  expect(await crunch(['--work-surface'], join(d, 'b.json'))).not.toContain('UNTAGGED-TITLE');
+});
+
+it('collect with the decisions reader leaks no raw project name into the file or names.json', async () => {
+  const d = mk();
+  const dec = write([{ createdAt: '2026-04-01T10:00:00Z', decision: 'x', projectName: 'raw-secret-name' }], d);
+  const namesPath = join(d, 'home', 'names.json');
+  const f = await collect({ year: 2026, tz: 'UTC', cfg: cfg(), namesPath, homes: { claude: [], codex: [], antigravity: null },
+    extraReaders: [({ year, tz, statuses }) => readDecisions(dec, year, tz, cfg(), statuses)] });
+  expect(f.events).toHaveLength(1);
+  expect(JSON.stringify(f)).not.toContain('raw-secret-name');
+  expect(JSON.stringify(readNameMap(namesPath))).not.toContain('raw-secret-name');
+  expect(readFileSync(namesPath, 'utf8')).not.toContain('raw-secret-name');
 });

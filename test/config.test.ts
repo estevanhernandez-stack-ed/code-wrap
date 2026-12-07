@@ -59,3 +59,13 @@ it('loadConfig: defaults when missing, lowercased emails when present', () => {
   writeFileSync(f, JSON.stringify({ emails: ['Me@Example.COM'] }));
   expect(loadConfig(f).emails).toEqual(['me@example.com']);
 });
+
+it('repo-name keys match the name case-insensitively; path keys are unaffected', () => {
+  const c = cfg({ folders: {}, repos: { 'client-app': 'work' } });
+  expect(repoTagFor(c, 'Client-App', undefined)).toBe('work');
+  expect(repoTagFor(c, 'CLIENT-APP', join(root, 'x'))).toBe('work');
+  expect(repoTagFor(c, 'client-app-2', undefined)).toBeUndefined();
+  const pk = cfg({ folders: {}, repos: { [join(root, 'Repo-One')]: 'work' } });
+  expect(repoTagFor(pk, 'repo-one', join(root, 'elsewhere'))).toBeUndefined();
+  expect(repoTagFor(pk, 'x', join(root, 'repo-one'))).toBe('work');
+});

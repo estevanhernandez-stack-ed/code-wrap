@@ -48,9 +48,12 @@ export function folderTagFor(cfg: Config, path: string): Tag | undefined {
 
 export function repoTagFor(cfg: Config, name: string, root: string | undefined): Tag | undefined {
   const nr = root ? norm(root) : undefined;
+  const ln = name.toLowerCase();
+  const isPath = (k: string) => k.includes('/') || k.includes('\\') || /^[a-z]:/i.test(k);
   const hits: Tag[] = [];
   for (const [k, tag] of Object.entries(cfg.tags.repos)) {
-    if (k === name || (nr !== undefined && norm(k) === nr)) hits.push(tag);
+    // A key that is not a path is a repo or project name: case-insensitive.
+    if ((!isPath(k) && k.toLowerCase() === ln) || k === name || (nr !== undefined && norm(k) === nr)) hits.push(tag);
   }
   return hits.length ? strongest(...hits) : undefined;
 }
