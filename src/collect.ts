@@ -5,6 +5,7 @@ import { ProjectResolver } from './project.js';
 import { readClaude, claudeDirs, type ClaudeDir } from './readers/claude.js';
 import { readCodex, codexHomes } from './readers/codex.js';
 import { readAntigravity, antigravityHome } from './readers/antigravity.js';
+import { readSanduhr, sanduhrVault } from './readers/sanduhr.js';
 import { readGit, discoverRepos, defaultEmails } from './readers/git.js';
 import { WORK_NAME } from './types.js';
 import { pseudonym, maskTagName } from './pseudonym.js';
@@ -34,7 +35,8 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   for (const r of discoverRepos([...cfg.roots, ...(o.extraRoots ?? [])])) projects.addRoot(r);
   const emails = cfg.emails.length ? cfg.emails : defaultEmails();
   await drain(readGit(projects.repoRoots(), emails, o.year, o.tz, projects, statuses));
-  for (const r of o.extraReaders ?? []) await drain(r({ year: o.year, tz: o.tz, projects, statuses }));
+  const extra = o.extraReaders ?? [({ year, statuses }) => readSanduhr(sanduhrVault(), year, statuses)];
+  for (const r of extra) await drain(r({ year: o.year, tz: o.tz, projects, statuses }));
   // Work names never leave the machine, and personal names are masked unless asked otherwise.
   // Real personal names go to the local map only, never into the events file.
   const maskPersonal = !o.keepNames && cfg.maskNames !== false;

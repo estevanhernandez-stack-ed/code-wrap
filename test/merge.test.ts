@@ -83,3 +83,9 @@ it('loadEventsFiles reads a directory, filters by year, skips other names, names
   w('events-z-2026.json', '{not json');
   expect(() => loadEventsFiles([d], 2026)).toThrow('events-z-2026.json: not an events file');
 });
+
+it('keeps usage-day events from two vaults for the same agent and day, and collapses a repeat', () => {
+  const u = (vault: string): Event => ({ kind: 'usage-day', agent: 'codex', day: '2026-03-01', tokensIn: 5, tokensOut: 1, byModel: {}, vault });
+  const m = mergeEvents([file('neb', [u('aaaaaaaaaaaa')], '2026-03-01T00:00:00Z'), file('dunder', [u('bbbbbbbbbbbb'), u('aaaaaaaaaaaa')], '2026-03-01T00:00:00Z')]);
+  expect(m.events).toHaveLength(2);
+});

@@ -91,7 +91,7 @@ in `sources` and it is saved.
 
 | Source | Detects by | Yields |
 |---|---|---|
-| Sanduhr usage vault | the vault folder for the platform | daily usage peaks, near-limit days, pace per month |
+| Sanduhr usage vault | the vault folder for the platform | daily token rollups, kept from days before transcript coverage starts (the long memory) |
 | 626 dashboard | a configured MCP or API token | decisions logged, one user-chosen decision |
 | Second config folder | a configured `--config-dir` | more Claude Code sessions (same reader) |
 | Second machine | a merged events file | everything, merged |
@@ -110,7 +110,8 @@ type Event =
   | { kind: 'commit'; sha: string; at: string; project: ProjectRef;
       added: number; deleted: number; excludedAsImport: boolean; files: number }
   | { kind: 'tag'; name: string; at: string; project: ProjectRef }
-  | { kind: 'usage'; day: string; peakPct: number; nearLimit: boolean }      // Sanduhr
+  | { kind: 'usage-day'; agent: AgentId; day: string; tokensIn: number; tokensOut: number;
+      byModel: Record<string, number>; vault: string }                       // Sanduhr; vault = 12-hex hash of host + root folder
   | { kind: 'decision'; at: string; project: ProjectRef; title?: string }    // 626
 
 type ProjectRef = { id: string; name: string; tag: 'personal' | 'work' | 'excluded' }
@@ -155,7 +156,7 @@ reason) and `meta` (year, through date, generated at, version, time zone).
 | 6 | Agent split | share of hours per agent, top agent | core |
 | 7 | Model mix | share of tokens per model | core |
 | 8 | Token burn | the total in a picture (novels' worth, at 90k words a novel), the biggest session, tokens by month | core |
-| 9 | Pacing | near-limit days, best-paced month | Sanduhr |
+| 9 | The long memory | tokens the vault kept from days before each agent's transcript coverage starts, since when, the biggest day | Sanduhr |
 | 10 | Top projects | top five by hours | core |
 | 11 | The project that took over | the project with the largest share of any one month | core |
 | 12 | Decisions made | count, one decision the user picks in review | 626 dashboard |

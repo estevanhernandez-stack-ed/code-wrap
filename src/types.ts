@@ -15,7 +15,7 @@ export type Event =
   | { kind: 'pr'; sha: string; at: string; project: ProjectRef }
   | { kind: 'tag'; name: string; at: string; project: ProjectRef }
   | { kind: 'usage-day'; agent: AgentId; day: string; tokensIn: number; tokensOut: number;
-      byModel: Record<string, number> }
+      byModel: Record<string, number>; vault: string }
   | { kind: 'decision'; at: string; project: ProjectRef; title?: string };
 
 export interface SourceStatus {

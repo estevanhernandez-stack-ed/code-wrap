@@ -9,7 +9,7 @@ export function eventKey(e: Event): string {
     case 'commit': case 'pr': return `${e.kind}:${e.sha}`;
     case 'tag': return `tag:${e.project.id}:${e.name}`;
     case 'turn': case 'edit': return `${e.kind}:${e.key}`;
-    case 'usage-day': return `usage:${e.agent}:${e.day}`;
+    case 'usage-day': return `usage:${e.vault}:${e.agent}:${e.day}`;
     case 'decision': return `decision:${e.at}:${e.title ?? ''}`;
   }
 }

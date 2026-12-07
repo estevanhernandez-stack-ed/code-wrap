@@ -128,6 +128,24 @@ export function computeMetrics(f: EventsFile, tz: string): Metrics {
     coverage.push({ agent, since: day(since) });
   }
 
+  // Long memory: vault days strictly before each agent's earliest transcript day (coverage ignores the sanduhr row)
+  const usage = ev.filter((e): e is Extract<Event, { kind: 'usage-day' }> => e.kind === 'usage-day');
+  const firstTranscript = (a: AgentId) => coverage.find((c) => c.agent === a)?.since ?? '9999-12-31';
+  const back = usage.filter((u) => u.day < firstTranscript(u.agent));
+  let usageBackfill: Metrics['usageBackfill'] = null;
+  if (back.length) {
+    const perDay = new Map<string, number>();
+    for (const u of back) {
+      const t = u.tokensIn + u.tokensOut;
+      perDay.set(u.day, (perDay.get(u.day) ?? 0) + t);
+      tokens += t;
+      tokensByMonth[u.day.slice(0, 7)] = (tokensByMonth[u.day.slice(0, 7)] ?? 0) + t;
+      for (const [mdl, n] of Object.entries(u.byModel)) modelTokens[mdl] = (modelTokens[mdl] ?? 0) + n;
+    }
+    const [bd, bt] = [...perDay.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
+    usageBackfill = { tokens: [...perDay.values()].reduce((a, b) => a + b, 0), since: [...perDay.keys()].sort()[0], biggestDay: { day: bd, tokens: bt } };
+  }
+
   const activeMonths = new Set([...days].map((d) => d.slice(0, 7))).size || 1;
   const tagCount = ev.filter((e) => e.kind === 'tag').length;
   return {
@@ -143,6 +161,6 @@ export function computeMetrics(f: EventsFile, tz: string): Metrics {
     clock, peakHour, nightShare: totalMin ? night / totalMin : 0, weekendShare: totalMin ? weekend / totalMin : 0,
     busiestDay, streak, agentHours, modelTokens, projects, takeover, weeklyHours,
     tagsPerActiveMonth: tagCount / activeMonths,
-    usageBackfill: null, decisions: null, coverage, sources: f.sources,
+    usageBackfill, decisions: null, coverage, sources: f.sources,
   };
 }
