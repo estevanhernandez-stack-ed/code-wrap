@@ -23,6 +23,7 @@ it('reads rollup days and backfills only before transcript coverage', async () =
   root(v, 'aaaa', { agent: 'codex' }, { 'rollups-2026-09.json': { schema_version: 1, days: {
     '2026-09-10': { total: 900, input: 800, output: 100, by_model: { 'model-codex': 900 }, by_project: {}, sessions: 2 },
     '2026-09-20': { total: 50, input: 0, output: 0, by_model: {}, by_project: {}, sessions: 1 },
+    } }, 'rollups-2026-10.json': { schema_version: 1, days: {
     '2026-10-02': { total: 999, input: 900, output: 99, by_model: {}, by_project: {}, sessions: 1 } } } });
   const { st, ev } = await drain(v);
   expect(ev).toHaveLength(3);
@@ -74,4 +75,62 @@ it('marks the source failed on schema_version 2', async () => {
 it('reports not-found without a vault', async () => {
   const { st } = await drain(undefined);
   expect(st[0]).toMatchObject({ name: 'sanduhr', status: 'not-found' });
+});
+
+const day = (o: Record<string, unknown>) => ({ total: 5, input: 3, output: 2, by_model: {}, by_project: {}, sessions: 1, ...o });
+const one = async (days: Record<string, unknown>, file = 'rollups-2026-03.json') => {
+  const v = mkdtempSync(join(tmpdir(), 'cw-vault-'));
+  root(v, 'a', { agent: 'codex' }, { [file]: { schema_version: 1, days } });
+  return drain(v);
+};
+
+it('skips and counts days with non-numeric, negative or non-finite values', async () => {
+  const { st, ev } = await one({
+    '2026-03-01': day({ total: '5' }), '2026-03-02': day({ input: -1 }), '2026-03-03': day({ output: null }),
+    '2026-03-04': day({ by_model: [1] }), '2026-03-05': day({ by_model: { m: '9' } }), '2026-03-06': day({ by_model: { m: -2 } }),
+    '2026-03-07': day({ by_model: null }), '2026-03-08': day({}), '2026-03-09': { total: 4, input: 4 } });
+  expect(ev.map((e) => e.kind === 'usage-day' && e.day)).toEqual(['2026-03-08', '2026-03-09']);
+  expect(st[0].badLines).toBe(7);
+});
+
+it('requires a real calendar date matching the shard file year and month', async () => {
+  const { st, ev } = await one({ '2026-13-45': day({}), '2026-02-30': day({}), '2026-04-01': day({}), '2025-03-01': day({}), 'nope': day({}), '2026-03-31': day({}) });
+  expect(ev.map((e) => e.kind === 'usage-day' && e.day)).toEqual(['2026-03-31']);
+  expect(st[0].badLines).toBe(5);
+});
+
+it('maps agent null to claude', async () => {
+  const v = mkdtempSync(join(tmpdir(), 'cw-vault-'));
+  root(v, 'a', { agent: null }, { 'rollups-2026-03.json': { schema_version: 1, days: { '2026-03-01': day({}) } } });
+  const { ev } = await drain(v);
+  expect(ev[0]).toMatchObject({ agent: 'claude' });
+});
+
+it('marks the source failed with ReadError when the vault path is not a directory', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'cw-vault-'));
+  const file = join(d, 'not-a-dir');
+  writeFileSync(file, 'x');
+  const { st, ev } = await drain(file);
+  expect(ev).toHaveLength(0);
+  expect(st[0]).toMatchObject({ status: 'failed', error: 'ReadError' });
+});
+
+const metricsFor = (ev: Event[], st: SourceStatus[], extra: SourceStatus[]) =>
+  computeMetrics({ version: 1, host: 'x', year: 2026, generatedAt: '', events: ev, excluded: [], sources: [...st, ...extra] }, 'UTC');
+
+it('breaks biggestDay ties to the earliest day', async () => {
+  const { st, ev } = await one({ '2026-03-09': day({ total: 7, input: 7, output: 0 }), '2026-03-02': day({ total: 7, input: 7, output: 0 }) });
+  const m = metricsFor(ev, st, []);
+  expect(m.usageBackfill).toEqual({ tokens: 14, since: '2026-03-02', biggestDay: { day: '2026-03-02', tokens: 7 } });
+});
+
+it('backfills per agent: only codex has transcript coverage, so all claude vault days count', async () => {
+  const v = mkdtempSync(join(tmpdir(), 'cw-vault-'));
+  const shard = (days: Record<string, unknown>) => ({ 'rollups-2026-09.json': { schema_version: 1, days } });
+  root(v, 'c1', { agent: 'codex' }, shard({ '2026-09-05': day({ total: 10, input: 10, output: 0 }), '2026-09-25': day({ total: 20, input: 20, output: 0 }) }));
+  root(v, 'k1', {}, shard({ '2026-09-05': day({ total: 100, input: 100, output: 0 }), '2026-09-25': day({ total: 200, input: 200, output: 0 }) }));
+  const { st, ev } = await drain(v);
+  const m = metricsFor(ev, st, [{ name: 'codex', status: 'read', events: 1, badLines: 0, earliest: '2026-09-20T10:00:00.000Z' }]);
+  expect(m.usageBackfill).toEqual({ tokens: 310, since: '2026-09-05', biggestDay: { day: '2026-09-25', tokens: 200 } });
+  expect(m.tokens).toBe(310);
 });
