@@ -9,6 +9,8 @@ export interface Config {
   emails: string[];                // the user's git author emails (lowercased)
   tags: { folders: Record<string, Tag>; repos: Record<string, Tag> };  // folder path or repo name/path -> tag
   decisionsFile?: string;
+  maskNames?: boolean;             // false: keep personal project names in the events file
+  defaultTag?: 'personal' | 'work';  // tag for projects with no explicit tag (work laptop: 'work')
 }
 
 export const configPath = () => join(homedir(), '.coding-wrapped', 'config.json');
@@ -23,6 +25,8 @@ export function loadConfig(path = configPath()): Config {
     emails: (raw.emails ?? []).map((e) => e.toLowerCase()),
     tags: { folders: raw.tags?.folders ?? {}, repos: raw.tags?.repos ?? {} },
     decisionsFile: raw.decisionsFile,
+    maskNames: raw.maskNames === false ? false : undefined,
+    defaultTag: raw.defaultTag === 'work' || raw.defaultTag === 'personal' ? raw.defaultTag : undefined,
   };
 }
 

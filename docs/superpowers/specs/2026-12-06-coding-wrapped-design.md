@@ -188,15 +188,25 @@ archetype module beside each rule.
 
 - Nothing leaves the machine. The page is served on loopback only. No telemetry.
 - Every source and every repo carries a tag: `personal` (default), `work` or `excluded`. Tags are set
-  per config folder and per repo in `config.json`, or in the `sources` command.
+  per config folder and per repo in `config.json`, or in the `sources` command. A project with no
+  explicit tag takes `defaultTag` from config (`personal` when unset). `collect --work-surface` sets
+  that default to `work` for the run, so on a work laptop an untagged employer repo counts as work;
+  an explicit `personal` tag still un-hides a side project there. `sources` prints how many projects
+  fell back to the default (a count, never names).
 - `work` counts toward every total. Its project names are replaced by "a work project" in the JSON
   itself, at collect time and again at crunch, so no later step can reveal them.
 - `excluded` is dropped at read time and never enters the events file.
 - **Export review:** before any image or video export, a review screen lists every name about to
   appear. Personal project names are hidden by default and can be revealed one at a time. Work names
   never appear there because they were never in the JSON.
-- Event files contain project names and times. `collect` says so when it writes one, and the README
-  says not to post them.
+- Project names are masked in the events file by default. Each project gets a pseudonym derived from
+  its id (`Project <Adjective> <Noun>` from two fixed 64-word lists), so the same project reads the
+  same on every machine. Git tag names of masked projects are hashed too. The real names of personal
+  projects stay in `~/.coding-wrapped/names.json` on the machine that saw them, never in the events
+  file, so that machine can unmask them locally. `collect --keep-names` (or `maskNames: false` in
+  config) opts out for personal projects only; work names stay scrubbed regardless.
+- Event files still hold times and pseudonymous activity. `collect` says so when it writes one, and the
+  README says not to post them.
 
 ## Export
 
@@ -231,7 +241,10 @@ folders, and a folder contributes every `events-*.json` directly inside it. Each
 labelled with `--host`, so a machine named after a person is relabelled before its file moves.
 
 Work project names are replaced by "a work project" when `collect` writes the file, so an employer's
-repo names never travel. The ids of excluded projects travel in the file as 12-hex hashes (never
+repo names never travel. Personal names are masked there too, with id-derived pseudonyms, unless
+`--keep-names` is given; the real names stay in `~/.coding-wrapped/names.json` on the machine that
+saw them. `merge` keeps a project masked if any input masked it, whatever another file carries. A
+work laptop runs `collect --work-surface` so repos nobody tagged count as work. The ids of excluded projects travel in the file as 12-hex hashes (never
 names or paths), and `merge` drops those projects' events from every file. When two machines tag the
 same project differently, the strongest tag wins (excluded, then work, then personal) on every
 event. A folder that is not a repo gets an id from its folder name alone, so the same folder on two

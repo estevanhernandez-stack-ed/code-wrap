@@ -7,7 +7,7 @@ import type { ProjectResolver } from '../project.js';
 import { readJsonl, str, num, obj, validIso } from './jsonl.js';
 import { inYear } from '../crunch/time.js';
 
-export interface ClaudeDir { path: string; tag: Tag; label: string }
+export interface ClaudeDir { path: string; tag: Tag | undefined; label: string }
 
 export function claudeDirs(cfg: Config): ClaudeDir[] {
   const seen = new Set<string>();
@@ -16,7 +16,7 @@ export function claudeDirs(cfg: Config): ClaudeDir[] {
     const key = norm(p);
     if (seen.has(key) || !existsSync(join(p, 'projects'))) return;
     seen.add(key);
-    out.push({ path: p, tag: folderTagFor(cfg, p) ?? 'personal', label });
+    out.push({ path: p, tag: folderTagFor(cfg, p), label });
   };
   add(join(homedir(), '.claude'), '.claude');
   if (process.env.CLAUDE_CONFIG_DIR) add(process.env.CLAUDE_CONFIG_DIR, 'CLAUDE_CONFIG_DIR');

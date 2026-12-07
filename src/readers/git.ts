@@ -75,7 +75,7 @@ export async function* readGit(repos: string[], emails: string[], year: number, 
     return e;
   };
   for (const repo of repos) {
-    const project = projects.resolve(repo, 'personal');
+    const project = projects.resolve(repo);
     if (project.tag === 'excluded') continue;
     let raw: string;
     try {

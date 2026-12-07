@@ -72,7 +72,7 @@ export async function* readCodex(homes: string[], year: number, tz: string, proj
         if (!at) continue;
         const pt = str(p, 'type');
         let ev: Event | undefined;
-        const project = projects.resolve(cwd, 'personal');
+        const project = projects.resolve(cwd);
         if (pt === 'task_started' || pt === 'user_message') {
           if (child) continue;
           ev = { kind: 'turn', agent: 'codex', session, at, project, prompt: true, key: `codex:${rid}:${n}` };

@@ -1,5 +1,5 @@
 import { hostname } from 'node:os';
-import type { Event, EventsFile, SourceStatus } from './types.js';
+import type { Event, EventsFile, SourceStatus, Tag } from './types.js';
 import type { Config } from './config.js';
 import { ProjectResolver } from './project.js';
 import { readClaude, claudeDirs, type ClaudeDir } from './readers/claude.js';
@@ -7,10 +7,14 @@ import { readCodex, codexHomes } from './readers/codex.js';
 import { readAntigravity, antigravityHome } from './readers/antigravity.js';
 import { readGit, discoverRepos, defaultEmails } from './readers/git.js';
 import { WORK_NAME } from './types.js';
-import { workTagName } from './merge.js';
+import { pseudonym, maskTagName } from './pseudonym.js';
+import { writeNameMap } from './names.js';
 
 export interface CollectOptions {
   year: number; tz: string; cfg: Config; extraRoots?: string[]; extraConfigDirs?: string[]; host?: string;
+  keepNames?: boolean;            // CLI --keep-names: keep personal names in the file
+  onStats?: (s: { defaulted: number; defaultTag: Tag }) => void;  // counts of untagged projects, no names
+  namesPath?: string | null;      // where the local id -> real name map goes; unset or null = do not write
   homes?: { claude?: ClaudeDir[]; codex?: string[]; antigravity?: string | null };
   extraReaders?: ((ctx: { year: number; tz: string; projects: ProjectResolver; statuses: SourceStatus[] }) => AsyncGenerator<Event>)[];
 }
@@ -31,12 +35,22 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   const emails = cfg.emails.length ? cfg.emails : defaultEmails();
   await drain(readGit(projects.repoRoots(), emails, o.year, o.tz, projects, statuses));
   for (const r of o.extraReaders ?? []) await drain(r({ year: o.year, tz: o.tz, projects, statuses }));
-  // Work names never leave the machine: scrub them here, before any file is written.
+  // Work names never leave the machine, and personal names are masked unless asked otherwise.
+  // Real personal names go to the local map only, never into the events file.
+  const maskPersonal = !o.keepNames && cfg.maskNames !== false;
+  const real: Record<string, string> = {};
   const scrubbed = events.map((e): Event => {
-    if (!('project' in e) || e.project.tag !== 'work') return e;
-    const out = { ...e, project: { ...e.project, name: WORK_NAME } } as Event;
-    return out.kind === 'tag' ? { ...out, name: workTagName(out.name) } : out;
+    if (!('project' in e)) return e;
+    const { tag, id, name } = e.project;
+    if (tag === 'excluded') return e;
+    if (tag === 'personal') real[id] = name;
+    const masked = tag === 'work' || maskPersonal;
+    if (!masked) return e;
+    const out = { ...e, project: { ...e.project, name: tag === 'work' ? WORK_NAME : pseudonym(id) } } as Event;
+    return out.kind === 'tag' ? { ...out, name: maskTagName(out.name) } : out;
   });
+  if (o.namesPath) writeNameMap(real, o.namesPath);
+  const untagged = { count: projects.defaultedCount(), tag: projects.defaultedTag() };
   return { version: 1, host: hostLabel(o.host ?? hostname()), year: o.year, generatedAt: new Date().toISOString(),
     sources: statuses, events: scrubbed, excluded: projects.excludedIds().sort() };
 }

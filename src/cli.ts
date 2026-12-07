@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { writeFileSync } from 'node:fs';
 import { loadConfig } from './config.js';
+import { namesPath } from './names.js';
 import { collect } from './collect.js';
 import { mergeEvents, loadEventsFiles } from './merge.js';
 
@@ -23,6 +24,8 @@ Options:
   --root <dir>      extra folder to search for git repos (repeatable)
   --config-dir <d>  extra Claude Code config folder (repeatable)
   --out <file>      output file
+  --keep-names      collect: keep personal project names in the file (default: masked)
+  --work-surface    collect: projects with no tag count as work on this machine
   --host <label>    name this machine in the events file (default: hostname)
   --decisions <f>   626 dashboard decisions export (JSON)
   --help`;
@@ -36,14 +39,19 @@ export const commands: Record<string, Command> = {};
 const tzNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const yearOf = (v: CliValues) => Number(v.year ?? new Date().getFullYear());
 const list = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
-const opts = (v: CliValues) => ({ year: yearOf(v), tz: tzNow(), cfg: loadConfig(), extraRoots: list(v.root),
-  extraConfigDirs: list(v['config-dir']), host: typeof v.host === 'string' ? v.host : undefined });
+const opts = (v: CliValues) => {
+  const cfg = loadConfig();
+  if (v['work-surface']) cfg.defaultTag = 'work';
+  return { year: yearOf(v), tz: tzNow(), cfg, extraRoots: list(v.root),
+    extraConfigDirs: list(v['config-dir']), host: typeof v.host === 'string' ? v.host : undefined,
+    keepNames: v['keep-names'] === true };
+};
 
 commands.collect = async (_rest, v, print) => {
-  const f = await collect(opts(v));
+  const f = await collect({ ...opts(v), namesPath: namesPath() });
   const out = (v.out as string) ?? `events-${f.host}-${f.year}.json`;
   writeFileSync(out, JSON.stringify(f));
-  print(`Wrote ${out}: ${f.events.length} events. It holds project names and times; keep it to yourself. Change the machine label with --host.`);
+  print(`Wrote ${out}: ${f.events.length} events. Project names are masked; real names stay in ~/.coding-wrapped/names.json. It still holds times; keep it to yourself. Change the machine label with --host.`);
   return 0;
 };
 commands.merge = async (rest, v, print) => {
@@ -56,9 +64,11 @@ commands.merge = async (rest, v, print) => {
   return 0;
 };
 commands.sources = async (_rest, v, print) => {
-  const f = await collect(opts(v));
+  let stats = { defaulted: 0, defaultTag: 'personal' as string };
+  const f = await collect({ ...opts(v), onStats: (s) => { stats = s; } });
   for (const s of f.sources)
     print(`${s.name.padEnd(28)} ${s.status.padEnd(10)} ${String(s.events).padStart(8)} events  since ${s.earliest?.slice(0, 10) ?? '-'}${s.badLines ? `  (${s.badLines} unreadable lines)` : ''}`);
+  if (stats.defaulted) print(`${stats.defaulted} projects have no tag and count as ${stats.defaultTag}. Tag them in config.json, or run collect with --work-surface on a work machine.`);
   print('Tags and emails: ~/.coding-wrapped/config.json');
   return 0;
 };
@@ -69,7 +79,7 @@ export async function main(argv: string[], print: Print = console.log): Promise<
     options: {
       year: { type: 'string' }, root: { type: 'string', multiple: true },
       'config-dir': { type: 'string', multiple: true }, out: { type: 'string' },
-      decisions: { type: 'string' }, host: { type: 'string' }, help: { type: 'boolean' },
+      decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'work-surface': { type: 'boolean' }, help: { type: 'boolean' },
     },
   });
   if (values.help) { print(USAGE); return 0; }

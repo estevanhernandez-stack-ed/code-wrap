@@ -14,6 +14,7 @@ export class ProjectResolver {
   private byCwd = new Map<string, { id: string; name: string; root?: string }>();
   private roots = new Set<string>();
   private excluded = new Set<string>();
+  private defaulted = new Set<string>();
   constructor(private cfg: Config) {}
 
   private findRoot(cwd: string): string | undefined {
@@ -46,14 +47,25 @@ export class ProjectResolver {
     return out;
   }
 
-  resolve(cwd: string | undefined, sourceTag: Tag): ProjectRef {
-    if (!cwd) return { id: hash('unknown'), name: 'unknown', tag: strongest(sourceTag) };
+  /** Explicit tags combine by precedence; with none, the surface default applies. */
+  private tagOf(id: string, explicit: (Tag | undefined)[]): Tag {
+    const set = explicit.filter((t): t is Tag => t !== undefined);
+    if (set.length) return strongest(...set);
+    this.defaulted.add(id);
+    return this.cfg.defaultTag ?? 'personal';
+  }
+
+  resolve(cwd: string | undefined, sourceTag?: Tag): ProjectRef {
+    if (!cwd) { const id = hash('unknown'); return { id, name: 'unknown', tag: this.tagOf(id, [sourceTag]) }; }
     const p = this.identify(cwd);
-    const tag = strongest(sourceTag, folderTagFor(this.cfg, cwd), repoTagFor(this.cfg, p.name, p.root));
+    const tag = this.tagOf(p.id, [sourceTag, folderTagFor(this.cfg, cwd), repoTagFor(this.cfg, p.name, p.root)]);
     if (tag === 'excluded') this.excluded.add(p.id);
     return { id: p.id, name: p.name, tag };
   }
 
+  /** Projects that resolved with no explicit tag and took the default. Count only, never names. */
+  defaultedCount(): number { return this.defaulted.size; }
+  defaultedTag(): Tag { return this.cfg.defaultTag ?? 'personal'; }
   excludedIds(): string[] { return [...this.excluded]; }
   repoRoots(): string[] { return [...this.roots]; }
   addRoot(root: string) { this.roots.add(resolve(root)); }

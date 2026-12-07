@@ -1,13 +1,8 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { createHash } from 'node:crypto';
 import { WORK_NAME, type Event, type EventsFile, type ProjectRef, type SourceStatus, type Tag } from './types.js';
 import { strongest } from './config.js';
-
-const HASHED_TAG = /^tag-[0-9a-f]{12}$/;
-/** Tag names on work projects can carry product names; hash them. Idempotent. */
-export const workTagName = (name: string): string =>
-  HASHED_TAG.test(name) ? name : `tag-${createHash('sha256').update(name).digest('hex').slice(0, 12)}`;
+import { pseudonym, maskTagName, isPseudonym } from './pseudonym.js';
 
 export function eventKey(e: Event): string {
   switch (e.kind) {
@@ -28,14 +23,17 @@ export function mergeEvents(files: EventsFile[]): EventsFile {
   const excluded = new Set(files.flatMap((f) => f.excluded ?? []));
   const tagOf = new Map<string, Tag>();
   const nameOf = new Map<string, string>();
+  const masked = new Set<string>();  // masked in any input stays masked
   for (const f of files) for (const e of f.events) {
     if (!('project' in e)) continue;
     tagOf.set(e.project.id, strongest(tagOf.get(e.project.id), e.project.tag));
+    if (e.project.name === WORK_NAME || isPseudonym(e.project.name)) masked.add(e.project.id);
     if (!nameOf.has(e.project.id)) nameOf.set(e.project.id, e.project.name);
   }
   const refFor = (p: ProjectRef): ProjectRef => {
     const tag = tagOf.get(p.id) ?? p.tag;
-    return { id: p.id, name: tag === 'work' ? WORK_NAME : nameOf.get(p.id) ?? p.name, tag };
+    const name = tag === 'work' ? WORK_NAME : masked.has(p.id) ? pseudonym(p.id) : nameOf.get(p.id) ?? p.name;
+    return { id: p.id, name, tag };
   };
 
   const seen = new Set<string>();
@@ -46,7 +44,7 @@ export function mergeEvents(files: EventsFile[]): EventsFile {
     if ('project' in e) {
       const project = refFor(e.project);
       out = { ...e, project } as Event;
-      if (out.kind === 'tag' && project.tag === 'work') out = { ...out, name: workTagName(out.name) };
+      if (out.kind === 'tag' && (project.tag === 'work' || masked.has(project.id))) out = { ...out, name: maskTagName(out.name) };
     }
     const k = eventKey(out);
     if (seen.has(k)) continue;
