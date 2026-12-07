@@ -54,7 +54,7 @@ function editLines(part: Record<string, unknown>): { added: number; deleted: num
 }
 
 function isPrompt(d: Record<string, unknown>): boolean {
-  if (d.isMeta === true) return false;
+  if (d.isMeta === true || d.isSidechain === true) return false;
   const content = obj(d, 'message')?.content;
   if (typeof content === 'string') return content.trim().length > 0;
   if (!Array.isArray(content)) return false;
@@ -69,9 +69,12 @@ export async function* readClaude(dirs: ClaudeDir[], year: number, tz: string, p
     statuses.push(status);
     if (dir.tag === 'excluded') { status.status = 'excluded'; continue; }
     const seenMsg = new Set<string>();
+    const seenTool = new Set<string>();
     const counter = { bad: 0 };
-    try {
-      for (const file of walk(join(dir.path, 'projects'))) {
+    let readable = 0;
+    let failure: string | undefined;
+    for (const file of walk(join(dir.path, 'projects'))) {
+      try {
         for await (const d of readJsonl(file, counter)) {
           const type = str(d, 'type');
           if (type !== 'user' && type !== 'assistant') continue;
@@ -87,30 +90,35 @@ export async function* readClaude(dirs: ClaudeDir[], year: number, tz: string, p
             yield { kind: 'turn', ...base, prompt: true, key: `claude:${session}:u:${at}` };
           } else {
             const id = str(msg, 'id') ?? `${session}:${at}`;
+            // Usage is identical on every line of a streamed message: count it once.
             const first = !seenMsg.has(id);
             seenMsg.add(id);
             const usage = obj(msg, 'usage');
             yield { kind: 'turn', ...base, prompt: false, model: str(msg, 'model'), key: `claude:${session}:a:${id}:${at}`,
               tokensIn: first && usage ? num(usage, 'input_tokens') + num(usage, 'cache_creation_input_tokens') : 0,
               tokensOut: first && usage ? num(usage, 'output_tokens') : 0 };
-            // A streamed message repeats its tool_use parts on every line: edits count on the first line only.
-            const content = first && Array.isArray(msg?.content) ? msg.content : [];
+            // tool_use parts can arrive on any line of a message and may repeat: dedupe by the part's own id.
+            const content = Array.isArray(msg?.content) ? msg.content : [];
             for (let i = 0; i < content.length; i++) {
               const part = content[i] as Record<string, unknown>;
               if (str(part, 'type') !== 'tool_use') continue;
+              const toolId = str(part, 'id') ?? `${id}:${i}`;
+              if (seenTool.has(toolId)) continue;
+              seenTool.add(toolId);
               const l = editLines(part);
               if (l && (l.added || l.deleted))
-                yield { kind: 'edit', ...base, linesAdded: l.added, linesDeleted: l.deleted, key: `claude:${session}:e:${id}:${i}` };
+                yield { kind: 'edit', ...base, linesAdded: l.added, linesDeleted: l.deleted, key: `claude:${session}:e:${toolId}` };
             }
           }
           status.events++;
           if (!status.earliest || at < status.earliest) status.earliest = at;
         }
+        readable++;
+      } catch (e) {
+        failure = (e as Error).constructor.name;
       }
-    } catch (e) {
-      status.status = 'failed';
-      status.error = (e as Error).constructor.name;
     }
+    if (failure && readable === 0) { status.status = 'failed'; status.error = failure; }
     status.badLines = counter.bad;
   }
 }
