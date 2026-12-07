@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { pickArchetype } from '../src/crunch/archetypes.js';
+import { pickArchetype, ARCHETYPES } from '../src/crunch/archetypes.js';
 import type { Metrics } from '../src/crunch/types.js';
 
 const base = (): Metrics => ({
@@ -24,7 +24,16 @@ const cases: [string, Partial<Metrics>][] = [
 ];
 
 for (const [name, over] of cases) it(`picks ${name}`, () => {
-  expect(pickArchetype({ ...base(), ...over })?.name).toBe(name);
+  const a = pickArchetype({ ...base(), ...over });
+  expect(a?.name).toBe(name);
+  expect(a?.tagline.trim().length).toBeGreaterThan(0);
+});
+
+it('every archetype carries its own tagline', () => {
+  const lines = ARCHETYPES.map((a) => a.tagline);
+  expect(lines.every((t) => t.trim().length > 0)).toBe(true);
+  expect(new Set(lines).size).toBe(ARCHETYPES.length);
+  expect(pickArchetype({ ...base(), nightShare: 0.6 })?.tagline).toBe('Everyone else logged off. You opened a new session.');
 });
 
 it('a thin year gets no archetype', () => {

@@ -39,7 +39,7 @@ export function buildReport(raw: Metrics): WrappedReport {
     narration: `Your most dangerous hour: ${m.peakHour % 12 || 12} ${m.peakHour < 12 ? 'AM' : 'PM'}.` }, m.hours > 0);
   add({ id: 'busiest', act: 'when', coverage, data: { ...m.busiestDay },
     narration: m.busiestDay ? `Your biggest day was ${fmtDay(m.busiestDay.day)}: ${m.busiestDay.hours} hours.` : '' }, !!m.busiestDay);
-  add({ id: 'streak', act: 'when', data: { ...m.streak },
+  add({ id: 'streak', act: 'when', coverage, data: { ...m.streak },
     narration: m.streak ? `${m.streak.days} days in a row, from ${fmtDay(m.streak.start)} to ${fmtDay(m.streak.end)}.` : '' }, !!m.streak && m.streak.days > 1);
   const agents = Object.entries(m.agentHours).filter(([, h]) => (h ?? 0) > 0).sort((a, b) => b[1]! - a[1]!);
   add({ id: 'agents', act: 'how', coverage, data: { hours: Object.fromEntries(agents), top: agents[0]?.[0] },
@@ -59,7 +59,9 @@ export function buildReport(raw: Metrics): WrappedReport {
   add({ id: 'decisions', act: 'what', data: { ...m.decisions },
     narration: m.decisions ? `${m.decisions.count} decisions logged.` : '' }, !!m.decisions && m.decisions.count > 0);
   const arch = pickArchetype(m);
-  add({ id: 'archetype', act: 'close', data: { ...arch }, narration: arch ? `You are a ${arch.name}.` : '' }, !!arch);
+  // hourly: minutes per hour of day over the whole year; the card draws its clock signature from it.
+  const hourly = Array.from({ length: 24 }, (_, h) => m.clock.reduce((a, row) => a + (row?.[h] ?? 0), 0));
+  add({ id: 'archetype', act: 'close', coverage, data: { ...arch, hourly, nightShare: m.nightShare }, narration: arch ? `You are a ${arch.name}.` : '' }, !!arch);
   add({ id: 'share', act: 'close', data: { hours: m.hours, linesAdded: m.linesAdded, tokens: m.tokens, streak: m.streak?.days ?? 0,
     topAgent: agents[0]?.[0] ?? null, archetype: arch?.name ?? null },
     narration: `That was your ${m.year}. Share it.` }, cards.length > 0 && cards[0].id === 'year');

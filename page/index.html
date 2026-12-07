@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coding Wrapped</title><link rel="stylesheet" href="./style.css"></head>
+<body>
+  <section id="preroll" hidden aria-labelledby="preroll-title">
+    <p class="label">Coding Wrapped</p>
+    <h1 id="preroll-title">Dark mode or light mode?</h1>
+    <p class="preroll-sub">Pick a look for your year. You can switch any time.</p>
+    <div class="picks-row">
+      <button type="button" data-pick="dark" aria-pressed="false"><span class="swatch" aria-hidden="true"></span>Dark</button>
+      <button type="button" data-pick="light" aria-pressed="false"><span class="swatch" aria-hidden="true"></span>Light</button>
+    </div>
+  </section>
+  <main id="stage" aria-live="polite"></main>
+  <nav id="controls" hidden>
+    <button id="prev" aria-label="Previous card">Prev</button>
+    <span id="pos"></span>
+    <button id="next" aria-label="Next card">Next</button>
+    <button id="theme" aria-label="Switch theme">Theme</button>
+    <button id="export" disabled title="Export arrives with the review screen">Export</button>
+  </nav>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

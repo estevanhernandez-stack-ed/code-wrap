@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { writeFileSync, mkdirSync, realpathSync } from 'node:fs';
+import { writeFileSync, mkdirSync, realpathSync, existsSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -153,7 +153,11 @@ async function openReport(reportPath: string, v: CliValues, print: Print): Promi
   await new Promise(() => {});   // serve until interrupted
   return 0;
 }
-commands.open = async (rest, v, print) => (rest[0] ? openReport(rest[0], v, print) : (print('open needs a report file'), 2));
+commands.open = async (rest, v, print) => {
+  if (!rest[0]) { print('open needs a report file'); return 2; }
+  if (!existsSync(rest[0])) { print(`No report at ${rest[0]}. Run crunch first, or pass the path to a wrapped-<year>.json.`); return 2; }
+  return openReport(rest[0], v, print);
+};
 commands.run = async (_rest, v, print) => {
   const o = collectOpts(v);
   const dir = join(homedir(), '.coding-wrapped', String(o.year));

@@ -1,4 +1,4 @@
-import { it, expect, afterAll } from 'vitest';
+import { it, expect, afterAll, vi } from 'vitest';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -32,6 +32,12 @@ it('never serves a file outside the page folder', async () => {
   expect((await fetch(s.url + '%2e%2e/secret.txt')).status).toBe(404);
 });
 
+it('never serves a raw dot-dot path sent unnormalized', async () => {
+  // fetch normalizes '/../'; http.request sends the path as written.
+  expect(await get('/../secret.txt', `127.0.0.1:${port}`)).toBe(404);
+  expect(await get('/..%5csecret.txt', `127.0.0.1:${port}`)).toBe(404);
+});
+
 it('returns 404 for an unknown path', async () => {
   expect((await fetch(s.url + 'nope.html')).status).toBe(404);
 });
@@ -45,6 +51,9 @@ it('rejects a foreign Host header (DNS rebinding)', async () => {
 });
 
 it('builds collect options from the flags', () => {
+  // A temp home: the options read ~/.coding-wrapped/config.json, never the real one.
+  const home = mkdtempSync(join(tmpdir(), 'cw-home-'));
+  vi.stubEnv('HOME', home); vi.stubEnv('USERPROFILE', home); vi.stubEnv('LOCALAPPDATA', join(home, 'local'));
   const o = collectOpts({ host: 'x', 'keep-names': true, 'work-surface': true, year: '2025', root: ['/r'], 'config-dir': ['/c'] });
   expect(o.host).toBe('x');
   expect(o.keepNames).toBe(true);
@@ -56,4 +65,6 @@ it('builds collect options from the flags', () => {
   const p = collectOpts({});
   expect(p.host).toBeUndefined();
   expect(p.keepNames).toBe(false);
+  expect(p.namesPath.startsWith(home)).toBe(true);
+  vi.unstubAllEnvs();
 });

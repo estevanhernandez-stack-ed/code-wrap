@@ -58,3 +58,16 @@ it('narration is singular for one model and counts the top projects', () => {
   expect(r.cards.find((c) => c.id === 'models')?.narration).toBe('1 model carried the year.');
   expect(r.cards.find((c) => c.id === 'projects')?.narration).toBe('2 projects. Here are your top 2.');
 });
+
+it('the archetype card carries its tagline, hour profile and night share', () => {
+  const m = { ...computeMetrics(f, 'UTC'), nightShare: 0.6 };
+  const a = buildReport(m).cards.find((c) => c.id === 'archetype')!;
+  expect(a.data.name).toBe('Night Shift Architect');
+  expect(a.data.tagline).toBe('Everyone else logged off. You opened a new session.');
+  expect(a.data.nightShare).toBe(0.6);
+  expect(a.coverage).toBe('Claude Code since Jun 1');   // agent-derived: states its window
+  const hourly = a.data.hourly as number[];
+  expect(hourly).toHaveLength(24);
+  expect(hourly.reduce((x, y) => x + y, 0)).toBeCloseTo(m.clock.flat().reduce((x, y) => x + y, 0));
+  expect(hourly[9]).toBeGreaterThan(0);
+});

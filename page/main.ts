@@ -1,0 +1,91 @@
+import type { WrappedReport } from '../src/crunch/types.js';
+import { renderCard, sourcesLine, type NameMap } from './cards.js';
+
+export { sourcesLine };
+export let names: NameMap = (s) => s;
+export function setNames(m: NameMap) { names = m; }
+
+export type Theme = 'dark' | 'light';
+export const THEME_KEY = 'coding-wrapped-theme';
+const root = document.documentElement;
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const storedTheme = (): Theme | null => {
+  try { const t = localStorage.getItem(THEME_KEY); return t === 'dark' || t === 'light' ? t : null; } catch { return null; }
+};
+const preferred = (): Theme => (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+
+/** The current look. Exports read it from <html data-theme>. */
+export function setTheme(t: Theme) {
+  root.dataset.theme = t;
+  try { localStorage.setItem(THEME_KEY, t); } catch { /* private mode: the pick lasts this visit */ }
+  const btn = document.getElementById('theme');
+  if (btn) btn.setAttribute('aria-label', t === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+}
+
+// Scale the 1080x1920 card to the viewport; the card's own box stays full size for export.
+const fitStage = () => {
+  const nav = document.getElementById('controls')?.offsetHeight ?? 0;
+  const fit = Math.min(1, innerWidth / 1080, (innerHeight - nav) / 1920);
+  root.style.setProperty('--fit', String(Math.max(0.1, fit)));
+};
+
+export function startPlayer(r: WrappedReport, stage: HTMLElement) {
+  let i = 0;
+  const total = r.cards.length;
+  const sources = sourcesLine(r);
+  const show = () => {
+    const frame = document.createElement('div');
+    frame.className = 'frame';
+    frame.append(renderCard(r.cards[i], names, r.year, sources, { index: i, total }));
+    stage.replaceChildren(frame);
+    $('pos').textContent = `${i + 1} / ${total}`;
+    $<HTMLButtonElement>('prev').disabled = i === 0;
+    $<HTMLButtonElement>('next').disabled = i === total - 1;
+  };
+  $('prev').onclick = () => { i = Math.max(0, i - 1); show(); };
+  $('next').onclick = () => { i = Math.min(total - 1, i + 1); show(); };
+  $('theme').onclick = () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+  addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') $('next').click();
+    if (e.key === 'ArrowLeft') $('prev').click();
+  });
+  $('controls').hidden = false;
+  fitStage();
+  show();
+}
+
+/** First visit: ask dark or light before card 1. Resolves once a theme is set. */
+function preroll(): Promise<void> {
+  const saved = storedTheme();
+  if (saved) { setTheme(saved); return Promise.resolve(); }
+  const pref = preferred();
+  root.dataset.theme = pref;          // style the question itself; not stored until picked
+  const box = $('preroll');
+  box.hidden = false;
+  const buttons = [...box.querySelectorAll<HTMLButtonElement>('button[data-pick]')];
+  const preset = buttons.find((b) => b.dataset.pick === pref);
+  preset?.setAttribute('aria-pressed', 'true');
+  preset?.focus();
+  return new Promise((done) => {
+    for (const b of buttons) b.onclick = () => { setTheme(b.dataset.pick as Theme); box.hidden = true; done(); };
+  });
+}
+
+async function start() {
+  addEventListener('resize', fitStage);
+  const stage = $('stage');
+  try {
+    const res = await fetch('./wrapped.json');
+    if (!res.ok) throw new Error(String(res.status));
+    const r = (await res.json()) as WrappedReport;
+    (window as unknown as { __report: WrappedReport }).__report = r;
+    if (!r.cards?.length) { stage.innerHTML = '<p class="notice">No cards yet: the report has no data for this year.</p>'; return; }
+    await preroll();
+    startPlayer(r, stage);
+  } catch {
+    root.dataset.theme ||= preferred();
+    stage.innerHTML = '<p class="notice">Could not load wrapped.json. Run <code>coding-wrapped open wrapped-&lt;year&gt;.json</code>.</p>';
+  }
+}
+start();
