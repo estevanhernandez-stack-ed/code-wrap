@@ -10,7 +10,8 @@ import { computeMetrics } from './crunch/metrics.js';
 import { buildReport } from './crunch/report.js';
 import { inYear } from './crunch/time.js';
 import { isPseudonym } from './pseudonym.js';
-import { loadConfig } from './config.js';
+import { loadConfig, type Config } from './config.js';
+import { readDecisionTitles } from './readers/decisions.js';
 import { namesPath, readNameMap } from './names.js';
 import { collect } from './collect.js';
 import { mergeEvents, loadEventsFiles } from './merge.js';
@@ -59,7 +60,8 @@ export const collectOpts = (v: CliValues) => {
   if (v['work-surface']) cfg.defaultTag = 'work';
   return { year: yearOf(v), tz: tzNow(), cfg, extraRoots: list(v.root),
     extraConfigDirs: list(v['config-dir']), host: typeof v.host === 'string' ? v.host : undefined,
-    keepNames: v['keep-names'] === true, namesPath: namesPath() };
+    keepNames: v['keep-names'] === true, namesPath: namesPath(),
+    decisionsFile: typeof v.decisions === 'string' ? v.decisions : cfg.decisionsFile };
 };
 
 commands.collect = async (_rest, v, print) => {
@@ -78,7 +80,7 @@ commands.merge = async (rest, v, print) => {
   print(`Wrote ${out}: ${m.events.length} events from ${m.host}.`);
   return 0;
 };
-export interface CrunchOpts { out?: string; tz?: string; namesPaths?: string[] | null }
+export interface CrunchOpts { out?: string; tz?: string; namesPaths?: string[] | null; decisionsPath?: string; cfg?: Config }
 
 function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: string; standIns: number } {
   const files = loadEventsFiles(typeof inputs === 'string' ? [inputs] : inputs);
@@ -99,6 +101,7 @@ function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: stri
   });
   const clean: EventsFile = { ...f, events };
   const r = buildReport(computeMetrics(clean, tz));
+  if (o.decisionsPath) r.decisionTitles = readDecisionTitles(o.decisionsPath, f.year, tz, o.cfg ?? loadConfig());
   const path = o.out ?? `wrapped-${f.year}.json`;
   writeFileSync(path, JSON.stringify(r, null, 2));
   return { path, standIns: standIn.size };
@@ -112,7 +115,8 @@ commands.crunch = async (rest, v, print) => {
   if (!rest.length) { print('crunch needs an events file or folder'); return 2; }
   const names = list(v.names);
   const { path, standIns } = crunchCore(rest, { out: typeof v.out === 'string' ? v.out : undefined,
-    tz: typeof v.tz === 'string' ? v.tz : undefined, namesPaths: [namesPath(), ...names] });
+    tz: typeof v.tz === 'string' ? v.tz : undefined, namesPaths: [namesPath(), ...names],
+    decisionsPath: typeof v.decisions === 'string' ? v.decisions : undefined });
   print(`Wrote ${path}`);
   if (standIns) print(`${standIns} ${standIns === 1 ? 'project shows' : 'projects show'} a stand-in name. Pass --names <file> from the machine that saw them to show real names.`);
   return 0;
@@ -155,7 +159,8 @@ commands.run = async (_rest, v, print) => {
   writeFileSync(ev, JSON.stringify(f));
   for (const s of f.sources) print(`  ${s.name}: ${s.status}${s.earliest ? `, since ${s.earliest.slice(0, 10)}` : ''}`);
   const report = crunchFile([ev, ...list(v.with)], { out: join(dir, `wrapped-${o.year}.json`),
-    tz: typeof v.tz === 'string' ? v.tz : o.tz, namesPaths: [namesPath(), ...list(v.names)] });
+    tz: typeof v.tz === 'string' ? v.tz : o.tz, namesPaths: [namesPath(), ...list(v.names)],
+    decisionsPath: o.decisionsFile, cfg: o.cfg });
   return openReport(report, v, print);
 };
 

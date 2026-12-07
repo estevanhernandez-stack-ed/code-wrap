@@ -147,6 +147,7 @@ export function computeMetrics(f: EventsFile, tz: string): Metrics {
   }
 
   const activeMonths = new Set([...days].map((d) => d.slice(0, 7))).size || 1;
+  const decisionCount = ev.filter((e) => e.kind === 'decision').length;
   const tagCount = ev.filter((e) => e.kind === 'tag').length;
   return {
     year: f.year, through, tz,
@@ -161,6 +162,6 @@ export function computeMetrics(f: EventsFile, tz: string): Metrics {
     clock, peakHour, nightShare: totalMin ? night / totalMin : 0, weekendShare: totalMin ? weekend / totalMin : 0,
     busiestDay, streak, agentHours, modelTokens, projects, takeover, weeklyHours,
     tagsPerActiveMonth: tagCount / activeMonths,
-    usageBackfill, decisions: null, coverage, sources: f.sources,
+    usageBackfill, decisions: decisionCount ? { count: decisionCount, picks: [] } : null, coverage, sources: f.sources,
   };
 }

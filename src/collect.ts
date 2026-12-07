@@ -6,6 +6,7 @@ import { readClaude, claudeDirs, type ClaudeDir } from './readers/claude.js';
 import { readCodex, codexHomes } from './readers/codex.js';
 import { readAntigravity, antigravityHome } from './readers/antigravity.js';
 import { readSanduhr, sanduhrVault } from './readers/sanduhr.js';
+import { readDecisions } from './readers/decisions.js';
 import { readGit, discoverRepos, defaultEmails } from './readers/git.js';
 import { WORK_NAME } from './types.js';
 import { pseudonym, maskTagName } from './pseudonym.js';
@@ -13,6 +14,7 @@ import { writeNameMap } from './names.js';
 
 export interface CollectOptions {
   year: number; tz: string; cfg: Config; extraRoots?: string[]; extraConfigDirs?: string[]; host?: string;
+  decisionsFile?: string;         // 626 dashboard decisions export; unset = not read
   keepNames?: boolean;            // CLI --keep-names: keep personal names in the file
   onStats?: (s: { defaulted: number; defaultTag: Tag }) => void;  // counts of untagged projects, no names
   namesPath?: string | null;      // where the local id -> real name map goes; unset or null = do not write
@@ -35,7 +37,8 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   for (const r of discoverRepos([...cfg.roots, ...(o.extraRoots ?? [])])) projects.addRoot(r);
   const emails = cfg.emails.length ? cfg.emails : defaultEmails();
   await drain(readGit(projects.repoRoots(), emails, o.year, o.tz, projects, statuses));
-  const extra = o.extraReaders ?? [({ year, statuses }) => readSanduhr(sanduhrVault(), year, statuses)];
+  const extra = o.extraReaders ?? [({ year, statuses }) => readSanduhr(sanduhrVault(), year, statuses),
+    ({ year, tz, statuses }) => readDecisions(o.decisionsFile, year, tz, cfg, statuses)];
   for (const r of extra) await drain(r({ year: o.year, tz: o.tz, projects, statuses }));
   // Work names never leave the machine, and personal names are masked unless asked otherwise.
   // Real personal names go to the local map only, never into the events file.
