@@ -64,6 +64,11 @@ type D = Record<string, any>;
 export type ProjectIcons = Record<string, string>;
 type Body = (d: D, names: NameMap, year: number, icons: ProjectIcons) => string;
 
+const STAND_IN = /^Project ([A-Z][a-z]+) [A-Z][a-z]+$/;   // a crunch-time mask, e.g. "Project Amber Falcon"
+const ALIAS = /^Project ([A-Z]\d*)$/;                      // a review-time alias, e.g. "Project A"
+/** True for a name the crunch already masked; the review neither lists nor aliases it. */
+export const isStandIn = (name: string) => STAND_IN.test(name.trim());
+
 /** The icon slot beside a project name; same box on every row so names line up.
  *  A real icon (data URL, only present for a personal project shown by its real name) is an <img>, never inline
  *  markup. Work projects get a neutral glyph; everything else a monogram of the displayed name. */
@@ -74,8 +79,8 @@ export function projectMark(p: { id: string; name: string; tag?: string }, names
   const url = icons?.[p.id];
   if (url && ICON_URL.test(url)) return `<img class="${cls} real" src="${esc(url)}" alt="">`;
   const shown = names(p.name).trim();
-  // Every stand-in starts with "Project"; the adjective is what tells rows apart.
-  const m = /^Project ([A-Z][a-z]+) [A-Z][a-z]+$/.exec(shown);
+  // Every stand-in starts with "Project"; the adjective (or the review alias letter) is what tells rows apart.
+  const m = STAND_IN.exec(shown) ?? ALIAS.exec(shown);
   const letter = ([...(m ? m[1] : shown)][0] ?? '?').toUpperCase();
   return `<span class="${cls} mono" aria-hidden="true">${esc(letter)}</span>`;
 }

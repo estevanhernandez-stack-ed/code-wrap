@@ -1,0 +1,187 @@
+import { test, expect, type Page, type Download } from '@playwright/test';
+import { unzipSync } from 'fflate';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tinyPng } from '../helpers/png.js';
+
+const KEY = 'coding-wrapped-theme';
+const withTheme = (page: Page, theme: 'dark' | 'light') =>
+  page.addInitScript(([k, t]) => localStorage.setItem(k, t), [KEY, theme] as const);
+const ready = async (page: Page) => {
+  await page.locator('#stage .card').waitFor();
+  await page.evaluate(() => document.fonts.ready);
+};
+const preview = (page: Page, id: string) => page.evaluate((i) => (window as any).__exportPreview(i) as string, id);
+const dims = (png: Uint8Array) => {
+  const v = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  expect(Array.from(png.slice(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+  return [v.getUint32(16), v.getUint32(20)];
+};
+const bytes = async (dl: Download) => new Uint8Array(readFileSync((await dl.path())!));
+const EYEBALL = 'test-results/export-eyeball';
+
+const REAL = `data:image/png;base64,${tinyPng(64, [23, 212, 250]).toString('base64')}`;
+const withExtras = (page: Page) => page.route('**/wrapped.json', async (route) => {
+  const r = await (await route.fetch()).json();
+  const card = r.cards.find((c: any) => c.id === 'projects');
+  const row = (id: string, name: string, tag: string, hours: number) => ({ project: { id, name, tag }, hours });
+  card.data.top = [row('aaa', 'lantern', 'personal', 120), row('bbb', 'Harbor Notes', 'personal', 90),
+    row('ccc', 'a work project', 'work', 60), row('ddd', 'Project Amber Falcon', 'personal', 41)];
+  r.names = ['lantern', 'Harbor Notes', 'Project Amber Falcon'];
+  r.projectIcons = { aaa: REAL };
+  const at = r.cards.findIndex((c: any) => c.id === 'archetype');
+  r.cards.splice(at, 0, { id: 'decisions', act: 'what', narration: '', data: { count: 87, picks: [
+    { at: '2026-03-02', title: 'Original pick shown on screen' }] } });
+  r.decisionTitles = ['Keep the server on loopback only', 'Mind the <b>markup</b> & "quotes"'];
+  await route.fulfill({ json: r });
+});
+
+test('exports hide project names unless revealed', async ({ page }) => {
+  await withTheme(page, 'dark');   // skip the first-visit theme question
+  await page.goto('/');
+  await page.click('#export');
+  await expect(page.locator('#review')).toBeVisible();
+  const boxes = page.locator('#review input[type=checkbox]');
+  expect(await boxes.count()).toBeGreaterThan(0);
+  for (const b of await boxes.all()) await expect(b).not.toBeChecked();
+  const html = await page.evaluate(() => (window as any).__exportPreview('projects'));
+  expect(html).toContain('Project A');
+  expect(html).not.toContain('lighthouse');
+  await page.locator('#review input[type=checkbox]').first().check();
+  const revealed = await page.evaluate(() => (window as any).__exportPreview('projects'));
+  expect(revealed).not.toContain('Project A');
+});
+
+test('export all downloads a zip with one PNG per card, each 1080x1920', async ({ page }) => {
+  test.setTimeout(120_000);
+  await withTheme(page, 'dark');
+  await page.goto('/');
+  await ready(page);
+  const ids: string[] = await page.evaluate(() => (window as any).__report.cards.map((c: any) => c.id));
+  await page.click('#export');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#review-export-all')]);
+  expect(dl.suggestedFilename()).toBe('coding-wrapped-2026-cards.zip');
+  const files = unzipSync(await bytes(dl));
+  expect(Object.keys(files)).toEqual(ids.map((id, i) => `${String(i + 1).padStart(2, '0')}-${id}.png`));
+  for (const png of Object.values(files)) expect(dims(png)).toEqual([1080, 1920]);
+  await expect(page.locator('#review')).toBeHidden();
+  await expect(page.locator('#export')).toBeEnabled();
+});
+
+test('the review lists real names only; stand-ins pass through, and an empty list says so', async ({ page }) => {
+  await withTheme(page, 'dark');
+  await withExtras(page);
+  await page.goto('/');
+  await ready(page);
+  await page.click('#export');
+  const labels = page.locator('#review ul li');
+  await expect(labels).toHaveText(['lantern', 'Harbor Notes']);
+  await expect(page.locator('#review-none')).toBeHidden();
+  const html = await preview(page, 'projects');
+  expect(html).toContain('Project Amber Falcon');
+  expect(html).toContain('Project A<');
+  expect(html).toContain('Project B<');
+  expect(html).not.toContain('lantern');
+  expect(html).not.toContain('Harbor Notes');
+  expect(html).toContain('a work project');
+  await page.click('#review-cancel');
+  await expect(page.locator('#review')).toBeHidden();
+
+  await page.unroute('**/wrapped.json');
+  await page.route('**/wrapped.json', async (route) => {
+    const r = await (await route.fetch()).json();
+    r.names = ['Project Amber Falcon'];
+    await route.fulfill({ json: r });
+  });
+  await page.reload();
+  await ready(page);
+  await page.click('#export');
+  await expect(page.locator('#review-none')).toHaveText('No project names to hide.');
+  await expect(page.locator('#review ul li')).toHaveCount(0);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#review-export-all')]);
+  expect(dl.suggestedFilename()).toBe('coding-wrapped-2026-cards.zip');
+});
+
+test('a real icon is exported only when its project name is revealed', async ({ page }) => {
+  await withTheme(page, 'dark');
+  await withExtras(page);
+  await page.goto('/');
+  await ready(page);
+  await page.click('#export');
+  const hidden = await preview(page, 'projects');
+  expect(hidden).not.toContain('data:image');
+  expect(hidden).toMatch(/<span class="pmark mono" aria-hidden="true">A<\/span>/);
+  await page.locator('#review ul li', { hasText: 'Harbor Notes' }).locator('input').check();
+  expect(await preview(page, 'projects')).not.toContain('data:image');
+  await page.locator('#review ul li', { hasText: 'lantern' }).locator('input').check();
+  const shown = await preview(page, 'projects');
+  expect(shown).toContain(`src="${REAL}"`);
+  expect(shown).toContain('lantern');
+  await page.locator('#review ul li', { hasText: 'lantern' }).locator('input').uncheck();
+  expect(await preview(page, 'projects')).not.toContain('data:image');
+});
+
+test('the decision pick defaults to None, applies to exports only, and is escaped', async ({ page }) => {
+  await withTheme(page, 'dark');
+  await withExtras(page);
+  await page.goto('/');
+  await ready(page);
+  await page.click('#export');
+  const radios = page.locator('#review input[type=radio]');
+  await expect(page.locator('#review-decisions legend')).toHaveText('Pick a decision to show');
+  await expect(radios).toHaveCount(3);
+  await expect(radios.nth(0)).toBeChecked();
+  await expect(page.locator('#review-decisions label').nth(0)).toHaveText('None');
+  expect(await preview(page, 'decisions')).not.toContain('class="picks"');
+  await radios.nth(2).check();
+  const html = await preview(page, 'decisions');
+  expect(html).toContain('Mind the &lt;b&gt;markup&lt;/b&gt; &amp; "quotes"');
+  expect(html).not.toContain('<b>markup</b>');
+  expect(html).not.toContain('Original pick shown on screen');
+  const kept = await page.evaluate(() => (window as any).__report.cards.find((c: any) => c.id === 'decisions').data.picks.length);
+  expect(kept).toBe(1);
+  await page.click('#review-cancel');
+  while ((await page.locator('#stage .card').getAttribute('data-card')) !== 'decisions') await page.click('#next');
+  await expect(page.locator('#stage .card')).toContainText('Original pick shown on screen');
+});
+
+test('the decision section is omitted without titles', async ({ page }) => {
+  await withTheme(page, 'dark');
+  await page.goto('/');
+  await page.click('#export');
+  await expect(page.locator('#review-decisions')).toBeHidden();
+});
+
+test('Export this card downloads the card on screen', async ({ page }) => {
+  await withTheme(page, 'dark');
+  await page.goto('/');
+  await ready(page);
+  await page.click('#next');
+  await page.click('#next');
+  const id = await page.locator('#stage .card').getAttribute('data-card');
+  await page.click('#export');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#review-export-card')]);
+  expect(dl.suggestedFilename()).toBe(`coding-wrapped-2026-03-${id}.png`);
+  expect(dims(await bytes(dl))).toEqual([1080, 1920]);
+  await expect(page.locator('#review')).toBeHidden();
+});
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`exports render in the current theme (${theme})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await withTheme(page, theme);
+    await page.goto('/');
+    await ready(page);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    while ((await page.locator('#stage .card').getAttribute('data-card')) !== 'projects') await page.click('#next');
+    await page.click('#export');
+    // The preview is built under the same <html data-theme>, so the theme is the one on screen.
+    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#review-export-card')]);
+    const png = await bytes(dl);
+    expect(dims(png)).toEqual([1080, 1920]);
+    mkdirSync(EYEBALL, { recursive: true });
+    writeFileSync(`${EYEBALL}/${theme}-projects.png`, png);
+    // A non-trivial render: far larger than a blank 1080x1920 fill would compress to.
+    expect(png.length).toBeGreaterThan(20_000);
+  });
+}

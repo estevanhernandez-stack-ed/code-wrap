@@ -1,0 +1,122 @@
+import type { Card, WrappedReport } from '../src/crunch/types.js';
+import { isStandIn, renderCard, sourcesLine, type NameMap, type ProjectIcons } from './cards.js';
+
+export interface ReviewResult {
+  names: NameMap;                 // hidden names become "Project A", "Project B"...
+  icons: ProjectIcons;            // only icons whose project name is revealed
+  report: WrappedReport;          // a copy with the chosen decision applied; the player's report is untouched
+  action: 'all' | 'card';
+}
+
+/** Real names the review lists: stand-ins from crunch are already hidden, so they are neither listed nor aliased. */
+export const listedNames = (r: Pick<WrappedReport, 'names'>) => r.names.filter((n) => !isStandIn(n));
+
+export function nameMap(r: Pick<WrappedReport, 'names'>, revealed: ReadonlySet<string>): NameMap {
+  const alias = new Map(listedNames(r).map((n, i) =>
+    [n, `Project ${String.fromCharCode(65 + (i % 26))}${i >= 26 ? Math.floor(i / 26) : ''}`]));
+  return (name) => (revealed.has(name) || !alias.has(name) ? name : alias.get(name)!);
+}
+
+/** project id -> real name, read off every project reference on the cards. */
+function projectNames(cards: Card[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) { v.forEach(walk); return; }
+    if (!v || typeof v !== 'object') return;
+    const o = v as Record<string, unknown>;
+    if (typeof o.id === 'string' && typeof o.name === 'string') out.set(o.id, o.name);
+    Object.values(o).forEach(walk);
+  };
+  cards.forEach((c) => walk(c.data));
+  return out;
+}
+
+/** A real icon may ride along only while its project's real name is showing. */
+export function iconsFor(r: Pick<WrappedReport, 'cards' | 'projectIcons'>, revealed: ReadonlySet<string>): ProjectIcons {
+  const byId = projectNames(r.cards);
+  const out: ProjectIcons = {};
+  for (const [id, url] of Object.entries(r.projectIcons ?? {})) {
+    const name = byId.get(id);
+    if (name !== undefined && revealed.has(name)) out[id] = url;
+  }
+  return out;
+}
+
+/** The report as exported: the decisions card shows the one picked title, or none. */
+export function withPick(r: WrappedReport, title: string | null): WrappedReport {
+  return { ...r, cards: r.cards.map((c) => c.id !== 'decisions' ? c
+    : { ...c, data: { ...c.data, picks: title === null ? [] : [{ title }] } }) };
+}
+
+export function openReview(r: WrappedReport, current = 0): Promise<ReviewResult | null> {
+  const dlg = document.getElementById('review') as HTMLDialogElement;
+  const list = dlg.querySelector('#review-names') as HTMLUListElement;
+  const none = document.getElementById('review-none') as HTMLElement;
+  const decisions = document.getElementById('review-decisions') as HTMLFieldSetElement;
+  const revealed = new Set<string>();
+  let pick: string | null = null;
+
+  const listed = listedNames(r);
+  list.replaceChildren(...listed.map((n) => {
+    const li = document.createElement('li');
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.onchange = () => { box.checked ? revealed.add(n) : revealed.delete(n); };
+    const text = document.createElement('span');
+    text.textContent = n;
+    label.append(box, ' ', text);
+    li.append(label);
+    return li;
+  }));
+  list.hidden = !listed.length;
+  none.hidden = listed.length > 0;
+
+  const titles = r.cards.some((c) => c.id === 'decisions') ? (r.decisionTitles ?? []) : [];
+  decisions.hidden = !titles.length;
+  decisions.replaceChildren();
+  if (titles.length) {
+    const legend = document.createElement('legend');
+    legend.textContent = 'Pick a decision to show';
+    const rows = [null, ...titles].map((t) => {
+      const label = document.createElement('label');
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'review-decision';
+      radio.checked = t === null;
+      radio.onchange = () => { if (radio.checked) pick = t; };
+      const text = document.createElement('span');
+      text.textContent = t ?? 'None';
+      label.append(radio, ' ', text);
+      return label;
+    });
+    decisions.append(legend, ...rows);
+  }
+
+  const result = (action: ReviewResult['action']): ReviewResult =>
+    ({ names: nameMap(r, revealed), icons: iconsFor(r, revealed), report: withPick(r, pick), action });
+
+  // Test hook, not a public API: the card as it would be exported with the current review choices.
+  if (location.hostname === '127.0.0.1') {
+    (window as unknown as { __exportPreview: (id: string) => string }).__exportPreview = (id) => {
+      const x = result('all');
+      const index = x.report.cards.findIndex((c) => c.id === id);
+      return index < 0 ? '' : renderCard(x.report.cards[index], x.names, r.year, sourcesLine(r),
+        { index, total: r.cards.length }, x.icons).outerHTML;
+    };
+  }
+
+  const all = document.getElementById('review-export-all') as HTMLButtonElement;
+  const one = document.getElementById('review-export-card') as HTMLButtonElement;
+  const cancel = document.getElementById('review-cancel') as HTMLButtonElement;
+  one.textContent = `Export this card (${String(current + 1).padStart(2, '0')})`;
+  dlg.showModal();
+  return new Promise((done) => {
+    let out: ReviewResult | null = null;
+    // Escape and Cancel both land here, so a dismissed dialog always settles the promise.
+    dlg.onclose = () => done(out);
+    all.onclick = () => { out = result('all'); dlg.close(); };
+    one.onclick = () => { out = result('card'); dlg.close(); };
+    cancel.onclick = () => dlg.close();
+  });
+}

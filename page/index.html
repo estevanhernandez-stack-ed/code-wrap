@@ -18,8 +18,21 @@
     <span id="pos"></span>
     <button id="next" aria-label="Next card">Next</button>
     <button id="theme" aria-label="Theme: switch">Theme</button>
-    <button id="export" disabled title="Export arrives with the review screen">Export</button>
+    <button id="export">Export</button>
   </nav>
+  <dialog id="review" aria-labelledby="review-title">
+    <h2 id="review-title">Before you share</h2>
+    <p>Project names are hidden on exported cards. Tick a name to show it.</p>
+    <ul id="review-names"></ul>
+    <p id="review-none" hidden>No project names to hide.</p>
+    <fieldset id="review-decisions" hidden></fieldset>
+    <div class="review-actions">
+      <button type="button" id="review-export-all">Export cards</button>
+      <button type="button" id="review-export-card">Export this card</button>
+      <button type="button" id="review-video" disabled>Export video</button>
+      <button type="button" id="review-cancel">Cancel</button>
+    </div>
+  </dialog>
   <script type="module" src="./main.ts"></script>
 </body>
 </html>

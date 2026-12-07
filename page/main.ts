@@ -1,5 +1,7 @@
 import type { WrappedReport } from '../src/crunch/types.js';
 import { renderCard, sourcesLine, type NameMap } from './cards.js';
+import { openReview } from './review.js';
+import { exportAll, exportOne } from './export.js';
 
 export { sourcesLine };
 export let names: NameMap = (s) => s;
@@ -46,6 +48,16 @@ export function startPlayer(r: WrappedReport, stage: HTMLElement) {
   $('prev').onclick = () => { i = Math.max(0, i - 1); show(); };
   $('next').onclick = () => { i = Math.min(total - 1, i + 1); show(); };
   $('theme').onclick = () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+  const exportBtn = $<HTMLButtonElement>('export');
+  exportBtn.onclick = async () => {
+    const res = await openReview(r, i);
+    if (!res) return;
+    exportBtn.disabled = true;
+    exportBtn.textContent = 'Exporting';
+    try { await (res.action === 'card' ? exportOne(res, i) : exportAll(res)); }
+    catch { exportBtn.textContent = 'Export failed'; await new Promise((ok) => setTimeout(ok, 2500)); }
+    finally { exportBtn.disabled = false; exportBtn.textContent = 'Export'; }
+  };
   addEventListener('keydown', (e) => {
     if (e.key === 'ArrowRight') $('next').click();
     if (e.key === 'ArrowLeft') $('prev').click();
