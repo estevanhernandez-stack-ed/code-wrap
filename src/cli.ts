@@ -5,15 +5,15 @@ import { writeFileSync, mkdirSync, realpathSync, existsSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
-import type { Event, EventsFile } from './types.js';
-import type { WrappedReport } from './crunch/types.js';
+import type { Event, EventsFile, SourceStatus } from './types.js';
+import type { WrappedReport, Scope } from './crunch/types.js';
 import { computeMetrics } from './crunch/metrics.js';
 import { buildReport } from './crunch/report.js';
 import { inYear } from './crunch/time.js';
 import { isPseudonym } from './pseudonym.js';
 import { loadConfig, type Config } from './config.js';
 import { readDecisionTitles } from './readers/decisions.js';
-import { namesPath, iconsPath, readNameMap, readIconMap } from './names.js';
+import { namesPath, iconsPath, workNamesPath, readNameMap, readIconMap } from './names.js';
 import { iconDataUrl, insideRoot } from './icons.js';
 import { collect } from './collect.js';
 import { mergeEvents, loadEventsFiles } from './merge.js';
@@ -40,6 +40,9 @@ Options:
   --no-icons        crunch, run: no project icons on the cards (default: icons from the project's own repo, real names only)
   --tz <zone>       crunch: time zone (default: this machine's)
   --keep-names      collect: keep personal project names in the file (default: masked)
+  --keep-work-names collect: keep real work project names in ~/.coding-wrapped/work-names.json, on this machine only
+  --scope <s>       crunch, run: all (default), personal or work. personal and work need a tenant wall (config homes)
+  --work-names <f>  crunch: work names map carried from the work machine (repeatable); used by --scope work only
   --work-surface    collect, crunch: projects with no tag count as work on this machine
   --host <label>    name this machine in the events file (default: hostname)
   --with <f|dir>    run: also merge these events files (repeatable)
@@ -67,7 +70,7 @@ export const collectOpts = (v: CliValues) => {
   const cfg = configFor(v);
   return { year: yearOf(v), tz: tzNow(), cfg, extraRoots: list(v.root),
     extraConfigDirs: list(v['config-dir']), host: typeof v.host === 'string' ? v.host : undefined,
-    keepNames: v['keep-names'] === true, namesPath: namesPath(), iconsPath: v['no-icons'] === true ? null : iconsPath(),
+    keepNames: v['keep-names'] === true, keepWorkNames: v['keep-work-names'] === true, workNamesPath: workNamesPath(), namesPath: namesPath(), iconsPath: v['no-icons'] === true ? null : iconsPath(),
     decisionsFile: typeof v.decisions === 'string' ? v.decisions : cfg.decisionsFile };
 };
 
@@ -88,7 +91,34 @@ commands.merge = async (rest, v, print) => {
   return 0;
 };
 export interface CrunchOpts { out?: string; tz?: string; namesPaths?: string[] | null; decisionsPath?: string; cfg?: Config;
-  iconsPath?: string | null }   // local icons map; unset or null = no icons
+  iconsPath?: string | null;      // local icons map; unset or null = no icons
+  scope?: Scope;                  // default 'all'; personal and work need a tenant wall in every input
+  workNamesPaths?: string[] | null }   // work names maps, read for --scope work only; unset = this machine's work-names.json
+
+export class WallError extends Error {}
+export const WALL_MESSAGE = 'A split report needs a tenant wall: tag every agent home as work or personal in config `homes`. Run `coding-wrapped sources` to see which are untagged.';
+const SCOPES = ['all', 'personal', 'work'];
+const scopeOf = (v: CliValues): Scope | undefined =>
+  v.scope === undefined ? 'all' : typeof v.scope === 'string' && SCOPES.includes(v.scope) ? (v.scope as Scope) : undefined;
+const BAD_SCOPE = '--scope must be all, personal or work.';
+export const reportName = (year: number, scope: Scope) => `wrapped-${year}${scope === 'all' ? '' : `-${scope}`}.json`;
+
+/** Source rows for a split report, rebuilt from the kept events so coverage never reflects the other tenant. */
+function scopedSources(events: Event[]): SourceStatus[] {
+  const rows = new Map<string, SourceStatus>();
+  const add = (name: string, at: string) => {
+    const r = rows.get(name) ?? { name, status: 'read' as const, events: 0, badLines: 0 };
+    r.events++;
+    if (!r.earliest || at < r.earliest) r.earliest = at;
+    rows.set(name, r);
+  };
+  for (const e of events) {
+    if (e.kind === 'turn' || e.kind === 'edit') add(e.agent === 'claude' ? 'claude:scope' : e.agent, e.at);
+    else if (e.kind === 'commit' || e.kind === 'pr' || e.kind === 'tag') add('git', e.at);
+    else if (e.kind === 'decision') add('decisions', e.at);
+  }
+  return ['claude:scope', 'codex', 'antigravity', 'git', 'decisions'].flatMap((n) => rows.get(n) ?? []);
+}
 
 /** Data URLs for the projects a card names by real name. A project that is work anywhere, or still masked, gets none. */
 function embedIcons(r: WrappedReport, unmasked: Set<string>, workIds: Set<string>, path: string | null | undefined): Record<string, string> {
@@ -115,17 +145,29 @@ function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: stri
   const files = loadEventsFiles(typeof inputs === 'string' ? [inputs] : inputs);
   if (!files.length) throw new Error('no events files found');
   const f = files.length === 1 ? files[0] : mergeEvents(files);
+  const scope = o.scope ?? 'all';
+  if (scope !== 'all' && f.wall !== true) throw new WallError(WALL_MESSAGE);
   const tz = o.tz ?? tzNow();
   const inY = (e: Event) => e.kind === 'usage-day' ? e.day.slice(0, 4) === String(f.year) : inYear(e.at, f.year, tz);
   const paths = o.namesPaths === undefined ? [namesPath()] : o.namesPaths ?? [];
   const names: Record<string, string> = {};
   for (const p of paths) Object.assign(names, readNameMap(p));
+  // Work names unmask only in a work report, from this machine's map or one carried by hand.
+  const workNames: Record<string, string> = {};
+  if (scope === 'work') for (const p of o.workNamesPaths === undefined ? [workNamesPath()] : o.workNamesPaths ?? []) Object.assign(workNames, readNameMap(p));
+  const revealWork = new Set<string>();
+  // A split keeps one tenant. Vault days carry no project, so no tenant: they stay out of both split reports.
+  const inScope = (e: Event) => scope === 'all' || ('project' in e && e.project.tag === scope);
   const standIn = new Set<string>();
   const standInNames = new Set<string>();
   const unmasked = new Set<string>();   // personal ids whose real name came from a names map
   const workIds = new Set<string>();
-  const events = f.events.filter(inY).map((e): Event => {
+  const events = f.events.filter((e) => inY(e) && inScope(e)).map((e): Event => {
     if ('project' in e && e.project.tag === 'work') workIds.add(e.project.id);
+    if ('project' in e && e.project.tag === 'work' && workNames[e.project.id] !== undefined) {
+      revealWork.add(e.project.id);
+      return { ...e, project: { ...e.project, name: workNames[e.project.id] } } as Event;
+    }
     if (!('project' in e) || e.project.tag !== 'personal') return e;
     const real = names[e.project.id];
     if (real !== undefined) unmasked.add(e.project.id);
@@ -133,12 +175,12 @@ function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: stri
     if (isPseudonym(e.project.name)) { standIn.add(e.project.id); standInNames.add(e.project.name); }
     return e;
   });
-  const clean: EventsFile = { ...f, events };
-  const r = buildReport(computeMetrics(clean, tz));
+  const clean: EventsFile = { ...f, events, sources: scope === 'all' ? f.sources : scopedSources(events) };
+  const r = buildReport(computeMetrics(clean, tz), { scope, revealWork });
   r.standIns = r.names.filter((n) => standInNames.has(n));
   r.projectIcons = embedIcons(r, unmasked, workIds, o.iconsPath);
-  if (o.decisionsPath) r.decisionTitles = readDecisionTitles(o.decisionsPath, f.year, tz, o.cfg ?? loadConfig());
-  const path = o.out ?? `wrapped-${f.year}.json`;
+  if (o.decisionsPath && scope !== 'work') r.decisionTitles = readDecisionTitles(o.decisionsPath, f.year, tz, o.cfg ?? loadConfig());
+  const path = o.out ?? reportName(f.year, scope);
   writeFileSync(path, JSON.stringify(r, null, 2));
   return { path, standIns: standIn.size, icons: Object.keys(r.projectIcons).length };
 }
@@ -150,10 +192,15 @@ export function crunchFile(inputs: string | string[], o: CrunchOpts = {}): strin
 commands.crunch = async (rest, v, print) => {
   if (!rest.length) { print('crunch needs an events file or folder'); return 2; }
   const names = list(v.names);
-  const { path, standIns, icons } = crunchCore(rest, { out: typeof v.out === 'string' ? v.out : undefined,
+  const scope = scopeOf(v);
+  if (!scope) { print(BAD_SCOPE); return 2; }
+  let done: ReturnType<typeof crunchCore>;
+  try { done = crunchCore(rest, { scope, workNamesPaths: [workNamesPath(), ...list(v['work-names'])], out: typeof v.out === 'string' ? v.out : undefined,
     tz: typeof v.tz === 'string' ? v.tz : undefined, namesPaths: [namesPath(), ...names],
     decisionsPath: typeof v.decisions === 'string' ? v.decisions : undefined, cfg: configFor(v),
-    iconsPath: v['no-icons'] === true ? null : iconsPath() });
+    iconsPath: v['no-icons'] === true ? null : iconsPath() }); }
+  catch (e) { if (e instanceof WallError) { print(e.message); return 2; } throw e; }
+  const { path, standIns, icons } = done;
   print(`Wrote ${path}`);
   if (icons) print(`${icons} ${icons === 1 ? 'icon' : 'icons'} found`);
   if (standIns) print(`${standIns} ${standIns === 1 ? 'project shows' : 'projects show'} a stand-in name. Pass --names <file> from the machine that saw them to show real names.`);
@@ -161,10 +208,16 @@ commands.crunch = async (rest, v, print) => {
 };
 commands.sources = async (_rest, v, print) => {
   let stats = { defaulted: 0, defaultTag: 'personal' as string };
-  const f = await collect({ ...collectOpts(v), namesPath: null, onStats: (s) => { stats = s; } });
+  let wall = { wall: false, untaggedHomes: [] as string[], keepWorkNames: false };
+  const f = await collect({ ...collectOpts(v), namesPath: null, workNamesPath: null, iconsPath: null, onStats: (s) => { stats = s; }, onWall: (w) => { wall = w; } });
   for (const s of f.sources)
     print(`${s.name.padEnd(28)} ${s.status.padEnd(10)} ${String(s.events).padStart(8)} events  since ${s.earliest?.slice(0, 10) ?? '-'}${s.badLines ? `  (${s.badLines} unreadable lines)` : ''}`);
   if (stats.defaulted) print(`${stats.defaulted} projects have no tag and count as ${stats.defaultTag}. Tag them in config.json, or run collect with --work-surface on a work machine.`);
+  // Homes by their last path segment only, never the full path.
+  if (wall.wall) print('Tenant wall: proper. Every agent home is tagged and one is work, so --scope personal and --scope work are available.');
+  else if (wall.untaggedHomes.length) print(`Tenant wall: not set. Untagged homes: ${wall.untaggedHomes.join(', ')}. Add each to config.json as "homes": { "<full path of the home>": "work" } (or "personal"), with at least one work.`);
+  else print('Tenant wall: not set. No home is tagged work. Add "homes": { "<full path of the home>": "work" } to config.json.');
+  if (wall.keepWorkNames) print('Work names kept on this machine, in ~/.coding-wrapped/work-names.json. They show only in a --scope work report.');
   print('Tags and emails: ~/.coding-wrapped/config.json');
   return 0;
 };
@@ -193,6 +246,8 @@ commands.open = async (rest, v, print) => {
   return openReport(rest[0], v, print);
 };
 commands.run = async (_rest, v, print) => {
+  const scope = scopeOf(v);
+  if (!scope) { print(BAD_SCOPE); return 2; }
   const o = collectOpts(v);
   const dir = join(homedir(), '.coding-wrapped', String(o.year));
   mkdirSync(dir, { recursive: true });
@@ -200,9 +255,13 @@ commands.run = async (_rest, v, print) => {
   const ev = join(dir, `events-${f.host}-${o.year}.json`);
   writeFileSync(ev, JSON.stringify(f));
   for (const s of f.sources) print(`  ${s.name}: ${s.status}${s.earliest ? `, since ${s.earliest.slice(0, 10)}` : ''}`);
-  const report = crunchFile([ev, ...list(v.with)], { out: join(dir, `wrapped-${o.year}.json`),
-    tz: typeof v.tz === 'string' ? v.tz : o.tz, namesPaths: [namesPath(), ...list(v.names)],
-    decisionsPath: o.decisionsFile, cfg: o.cfg, iconsPath: o.iconsPath });
+  let report: string;
+  try {
+    report = crunchFile([ev, ...list(v.with)], { out: join(dir, reportName(o.year, scope)), scope,
+      tz: typeof v.tz === 'string' ? v.tz : o.tz, namesPaths: [namesPath(), ...list(v.names)],
+      workNamesPaths: [workNamesPath(), ...list(v['work-names'])],
+      decisionsPath: o.decisionsFile, cfg: o.cfg, iconsPath: o.iconsPath });
+  } catch (e) { if (e instanceof WallError) { print(e.message); return 2; } throw e; }
   return openReport(report, v, print);
 };
 
@@ -212,7 +271,7 @@ export async function main(argv: string[], print: Print = console.log): Promise<
     options: {
       year: { type: 'string' }, root: { type: 'string', multiple: true },
       'config-dir': { type: 'string', multiple: true }, out: { type: 'string' },
-      decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'work-surface': { type: 'boolean' }, 'no-icons': { type: 'boolean' }, help: { type: 'boolean' },
+      decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'keep-work-names': { type: 'boolean' }, scope: { type: 'string' }, 'work-names': { type: 'string', multiple: true }, 'work-surface': { type: 'boolean' }, 'no-icons': { type: 'boolean' }, help: { type: 'boolean' },
       names: { type: 'string', multiple: true }, tz: { type: 'string' },
       port: { type: 'string' }, 'no-browser': { type: 'boolean' }, with: { type: 'string', multiple: true },
     },

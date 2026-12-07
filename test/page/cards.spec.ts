@@ -199,3 +199,44 @@ test('masked rows show the adjective letter of the stand-in name, not a column o
   await expect(page.locator('#stage .top li .pmark').nth(0)).toHaveText('A');
   await expect(page.locator('#stage .top li .pmark').nth(1)).toHaveText('T');
 });
+
+// Scope label on the year card of a split report. The report is rewritten in the route, so the snapshot
+// depends on invented data alone. An all-scope (or older, scope-less) report shows no label.
+const withScope = (page: Page, scope: string | null) => page.route('**/wrapped.json', async (route) => {
+  const r = await (await route.fetch()).json();
+  if (scope === null) delete r.scope; else r.scope = scope;
+  await route.fulfill({ json: r });
+});
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`the year card of a work report carries the Work label (${theme})`, async ({ page }) => {
+    await withTheme(page, theme);
+    await withScope(page, 'work');
+    await page.goto('/');
+    await ready(page);
+    const card = page.locator('#stage .card');
+    await expect(card).toHaveAttribute('data-card', 'year');
+    await expect(card.locator('.masthead .scope')).toHaveText('Work');
+    await expect(card).toHaveScreenshot(`scope-work-${theme}.png`, { maxDiffPixelRatio: 0.01 });
+    await page.click('#next');
+    await expect(page.locator('#stage .card .scope')).toHaveCount(0);   // only the year card is labelled
+  });
+}
+
+test('personal scope says Personal; all and older scope-less reports show no label', async ({ page }) => {
+  await withTheme(page, 'dark');
+  await withScope(page, 'personal');
+  await page.goto('/');
+  await ready(page);
+  await expect(page.locator('#stage .card .scope')).toHaveText('Personal');
+  await page.unroute('**/wrapped.json');
+  await withScope(page, 'all');
+  await page.reload();
+  await ready(page);
+  await expect(page.locator('#stage .card .scope')).toHaveCount(0);
+  await page.unroute('**/wrapped.json');
+  await withScope(page, null);
+  await page.reload();
+  await ready(page);
+  await expect(page.locator('#stage .card .scope')).toHaveCount(0);
+});

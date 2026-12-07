@@ -7,12 +7,12 @@ import type { ReviewResult } from './review.js';
 const two = (n: number) => String(n).padStart(2, '0');
 
 /** One card as a 1080x1920 PNG. It is rendered off-screen under <html>, so it takes the current theme. */
-export async function cardPng(card: Card, names: NameMap, r: Pick<WrappedReport, 'year' | 'sources'>,
+export async function cardPng(card: Card, names: NameMap, r: Pick<WrappedReport, 'year' | 'sources' | 'scope'>,
   pos: CardPos, icons: ProjectIcons = {}): Promise<Blob> {
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:-20000px;top:0;width:1080px;height:1920px;pointer-events:none;';
   host.setAttribute('aria-hidden', 'true');
-  const el = renderCard(card, names, r.year, sourcesLine(r), pos, icons);
+  const el = renderCard(card, names, r.year, sourcesLine(r), pos, icons, r.scope);
   host.append(el);
   document.body.append(host);
   // Test hook, same gate as __exportPreview: which theme the off-screen card actually resolves to.

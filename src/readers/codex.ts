@@ -1,7 +1,7 @@
 import { readdirSync, statSync, existsSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { homedir } from 'node:os';
-import type { Event, SourceStatus } from '../types.js';
+import type { Event, SourceStatus, Tag } from '../types.js';
 import type { ProjectResolver } from '../project.js';
 import { readJsonl, str, num, obj, validIso } from './jsonl.js';
 import { inYear } from '../crunch/time.js';
@@ -37,13 +37,14 @@ const idOf = (o: unknown, k: string): string | undefined => {
 const clamp = (u: Usage): Usage => ({ input: Math.max(0, u.input), cached: Math.max(0, u.cached), write: Math.max(0, u.write), output: Math.max(0, u.output) });
 
 export async function* readCodex(homes: string[], year: number, tz: string, projects: ProjectResolver,
-  statuses: SourceStatus[]): AsyncGenerator<Event> {
+  statuses: SourceStatus[], homeTag?: (home: string) => Tag | undefined): AsyncGenerator<Event> {
   const status: SourceStatus = { name: 'codex', status: homes.length ? 'read' : 'not-found', events: 0, badLines: 0 };
   statuses.push(status);
   const counter = { bad: 0 };
   let readable = 0;
   let failure: string | undefined;
   for (const home of homes) {
+    const sourceTag = homeTag?.(home);
     let files: string[];
     try { files = [...rollouts(join(home, 'sessions'))]; } catch (e) { failure = (e as Error).constructor.name; continue; }
     for (const file of files) {
@@ -72,7 +73,7 @@ export async function* readCodex(homes: string[], year: number, tz: string, proj
         if (!at) continue;
         const pt = str(p, 'type');
         let ev: Event | undefined;
-        const project = projects.resolve(cwd);
+        const project = projects.resolve(cwd, sourceTag);
         if (pt === 'task_started' || pt === 'user_message') {
           if (child) continue;
           ev = { kind: 'turn', agent: 'codex', session, at, project, prompt: true, key: `codex:${rid}:${n}` };

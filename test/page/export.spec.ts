@@ -228,3 +228,28 @@ test('a real name shaped like a pseudonym is listed and exported as an alias', a
   await page.locator('#review ul li input').check();
   expect(await preview(page, 'projects')).toContain('Project Phoenix Rising');
 });
+
+test('a work report with an unmasked work name lists it and hides it by default', async ({ page }) => {
+  await withTheme(page, 'dark');
+  await page.route('**/wrapped.json', async (route) => {
+    const r = await (await route.fetch()).json();
+    const card = r.cards.find((c: any) => c.id === 'projects');
+    card.data.top = [{ project: { id: 'wk1', name: 'Quarry Ledger', tag: 'work' }, hours: 90 },
+      { project: { id: 'wk2', name: 'a work project', tag: 'work' }, hours: 40 }];
+    r.scope = 'work';
+    r.names = ['Quarry Ledger'];
+    r.standIns = [];
+    await route.fulfill({ json: r });
+  });
+  await page.goto('/');
+  await ready(page);
+  await page.click('#export');
+  await expect(page.locator('#review ul li')).toHaveText(['Quarry Ledger']);
+  await expect(page.locator('#review input[type=checkbox]')).not.toBeChecked();
+  const hidden = await preview(page, 'projects');
+  expect(hidden).toContain('Project A<');
+  expect(hidden).not.toContain('Quarry Ledger');
+  expect(hidden).toContain('a work project');
+  await page.locator('#review input[type=checkbox]').check();
+  expect(await preview(page, 'projects')).toContain('Quarry Ledger');
+});

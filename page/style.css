@@ -517,3 +517,8 @@ ul, ol { list-style: none; }
 [data-theme="light"] .recap div:nth-child(2) b, [data-theme="light"] .recap div:nth-child(3) b { color: var(--paper); }
 [data-theme="light"] .recap span { font-weight: 700; color: var(--paper); }
 [data-theme="light"] .badge span { font-size: 72px; padding: 6px 28px 14px; background: var(--paper); border: var(--border-ink); border-radius: 22px; box-shadow: var(--drop); transform: rotate(1.5deg); }
+
+/* Scope label on the year card of a split report (personal or work). Absent for an all-scope report. */
+.scope { margin-left: 22px; padding: 4px 18px; border: 2px solid currentColor; border-radius: 999px; font-weight: 700; }
+[data-theme="dark"] .scope { color: var(--accent); }
+[data-theme="light"] .scope { color: var(--ink); background: var(--paper); }

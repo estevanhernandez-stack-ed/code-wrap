@@ -34,5 +34,6 @@ export interface EventsFile {
   generatedAt: string;
   sources: SourceStatus[];
   events: Event[];
+  wall?: boolean;       // every agent home on the machine was tagged in config homes, and one is work. Absent reads as false.
   excluded: string[];   // project ids (12-hex hashes) tagged excluded on this surface; never names or paths
 }

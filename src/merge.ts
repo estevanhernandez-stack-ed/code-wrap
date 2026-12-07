@@ -62,7 +62,8 @@ export function mergeEvents(files: EventsFile[]): EventsFile {
     if (s.earliest && (!prev.earliest || s.earliest < prev.earliest)) prev.earliest = s.earliest;
   }
   return { version: 1, host: [...new Set(files.flatMap((f) => f.host.split('+')))].sort().join('+'), year,
-    generatedAt: new Date().toISOString(), sources: [...sources.values()], events, excluded: [...excluded].sort() };
+    generatedAt: new Date().toISOString(), sources: [...sources.values()], events, excluded: [...excluded].sort(),
+    wall: files.every((f) => f.wall === true) };
 }
 
 function readOne(path: string): EventsFile {

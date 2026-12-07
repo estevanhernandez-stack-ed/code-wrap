@@ -1,4 +1,4 @@
-import type { Metrics, NamedProject, WrappedReport, Card } from './types.js';
+import type { Metrics, NamedProject, WrappedReport, Card, Scope } from './types.js';
 import { pickArchetype } from './archetypes.js';
 import { WORK_NAME } from '../types.js';
 
@@ -7,9 +7,12 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 const fmtDay = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const big = (n: number) => n >= 1e9 ? `${round1(n / 1e9)}B` : n >= 1e6 ? `${round1(n / 1e6)}M` : n >= 1e3 ? `${round1(n / 1e3)}k` : String(n);
 
-const hide = (p: NamedProject): NamedProject => (p.tag === 'work' ? { id: p.id, name: WORK_NAME, tag: 'work' } : p);
+/** A work project shows as WORK_NAME unless the id is in `reveal` (a work report crunched where the work names live). */
+const hider = (reveal: ReadonlySet<string>) => (p: NamedProject): NamedProject =>
+  (p.tag === 'work' && !reveal.has(p.id) ? { id: p.id, name: WORK_NAME, tag: 'work' } : p);
 
-export function scrub(m: Metrics): Metrics {
+export function scrub(m: Metrics, reveal: ReadonlySet<string> = new Set()): Metrics {
+  const hide = hider(reveal);
   return {
     ...m,
     projects: m.projects.map((x) => ({ ...x, project: hide(x.project) })),
@@ -18,8 +21,9 @@ export function scrub(m: Metrics): Metrics {
   };
 }
 
-export function buildReport(raw: Metrics): WrappedReport {
-  const m = scrub(raw);
+export function buildReport(raw: Metrics, o: { scope?: Scope; revealWork?: ReadonlySet<string> } = {}): WrappedReport {
+  const reveal = o.revealWork ?? new Set<string>();
+  const m = scrub(raw, reveal);
   const agentCov = m.coverage.filter((c) => c.agent !== 'git' && c.since > `${m.year}-01-07`);
   const coverage = agentCov.length
     ? agentCov.map((c) => `${AGENT_NAME[c.agent as keyof typeof AGENT_NAME]} since ${fmtDay(c.since)}`).join(' · ')
@@ -67,8 +71,8 @@ export function buildReport(raw: Metrics): WrappedReport {
     narration: `That was your ${m.year}. Share it.` }, cards.length > 0 && cards[0].id === 'year');
 
   const names = [...new Set([m.busiestDay?.topProject, m.takeover?.project, ...m.projects.slice(0, 5).map((p) => p.project)]
-    .filter((p): p is NamedProject => !!p && p.tag === 'personal').map((p) => p.name))];
+    .filter((p): p is NamedProject => !!p && (p.tag === 'personal' || (p.tag === 'work' && reveal.has(p.id)))).map((p) => p.name))];
 
-  return { version: 1, year: m.year, through: m.through, generatedAt: new Date().toISOString(), tz: m.tz, cards, names,
+  return { version: 1, year: m.year, scope: o.scope ?? 'all', through: m.through, generatedAt: new Date().toISOString(), tz: m.tz, cards, names,
     sources: m.sources.map((s) => ({ name: s.name, status: s.status, since: s.earliest?.slice(0, 10), events: s.events })), projectIcons: {}, standIns: [], decisionTitles: [] };
 }

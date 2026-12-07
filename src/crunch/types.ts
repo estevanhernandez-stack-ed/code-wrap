@@ -33,8 +33,12 @@ export type CardId = 'year' | 'ships' | 'clock' | 'busiest' | 'streak' | 'agents
 export interface Card { id: CardId; act: 'opening' | 'when' | 'how' | 'what' | 'close'; data: Record<string, unknown>;
   coverage?: string; narration: string }
 
+export type Scope = 'all' | 'personal' | 'work';
+
 export interface WrappedReport {
-  version: 1; year: number; through: string; generatedAt: string; tz: string;
+  version: 1; year: number;
+  scope: Scope;                      // which tenant the report covers; older files lack it and read as 'all'
+  through: string; generatedAt: string; tz: string;
   cards: Card[];                     // only cards whose data exists, in order
   names: string[];                   // every personal project name that appears on a card (for review)
   sources: { name: string; status: string; since?: string; events: number }[];

@@ -1,6 +1,7 @@
 import { hostname } from 'node:os';
 import type { Event, EventsFile, SourceStatus, Tag } from './types.js';
-import type { Config } from './config.js';
+import { type Config, homeTagFor, strongest } from './config.js';
+import { basename, dirname } from 'node:path';
 import { ProjectResolver } from './project.js';
 import { readClaude, claudeDirs, type ClaudeDir } from './readers/claude.js';
 import { readCodex, codexHomes } from './readers/codex.js';
@@ -10,7 +11,7 @@ import { readDecisions } from './readers/decisions.js';
 import { readGit, discoverRepos, defaultEmails } from './readers/git.js';
 import { WORK_NAME } from './types.js';
 import { pseudonym, maskTagName } from './pseudonym.js';
-import { writeNameMap, writeIconMap } from './names.js';
+import { writeNameMap, writeIconMap, writeIdMap } from './names.js';
 import { findIcon } from './icons.js';
 
 export interface CollectOptions {
@@ -18,6 +19,9 @@ export interface CollectOptions {
   decisionsFile?: string;         // 626 dashboard decisions export; unset = not read
   keepNames?: boolean;            // CLI --keep-names: keep personal names in the file
   onStats?: (s: { defaulted: number; defaultTag: Tag }) => void;  // counts of untagged projects, no names
+  onWall?: (s: { wall: boolean; untaggedHomes: string[]; keepWorkNames: boolean }) => void;  // tenant wall status; homes by last path segment only
+  keepWorkNames?: boolean;        // CLI --keep-work-names (or cfg.keepWorkNames): real work names go to the local work-names map
+  workNamesPath?: string | null;  // where the local id -> real work name map goes; unset or null = do not write
   namesPath?: string | null;      // where the local id -> real name map goes; unset or null = do not write
   iconsPath?: string | null;      // where the local id -> icon file path map goes; unset or null = do not write
   homes?: { claude?: ClaudeDir[]; codex?: string[]; antigravity?: string | null };
@@ -33,24 +37,49 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   const statuses: SourceStatus[] = [];
   const events: Event[] = [];
   const drain = async (g: AsyncGenerator<Event>) => { for await (const e of g) events.push(e); };
-  await drain(readClaude(o.homes?.claude ?? claudeDirs(cfg), o.year, o.tz, projects, statuses));
-  await drain(readCodex(o.homes?.codex ?? codexHomes(), o.year, o.tz, projects, statuses));
-  await drain(readAntigravity(o.homes?.antigravity === null ? undefined : o.homes?.antigravity ?? antigravityHome(), o.year, o.tz, projects, statuses));
+  // The tenant wall: a home tagged in config `homes` gives every project seen from it that tag, explicitly.
+  const claude = (o.homes?.claude ?? claudeDirs(cfg)).map((d): ClaudeDir => {
+    const h = homeTagFor(cfg, d.path);
+    return { ...d, tag: h ? strongest(d.tag, h) : d.tag };
+  });
+  const codex = o.homes?.codex ?? codexHomes();
+  const agy = o.homes?.antigravity === null ? undefined : o.homes?.antigravity ?? antigravityHome();
+  // A Gemini home may be keyed by the antigravity folder or by the .gemini folder around it.
+  const agyTag = agy ? homeTagFor(cfg, agy, dirname(agy)) : undefined;
+  const discovered = [...claude.map((d) => ({ path: d.path, tagged: homeTagFor(cfg, d.path) !== undefined })),
+    ...codex.map((p) => ({ path: p, tagged: homeTagFor(cfg, p) !== undefined })),
+    ...(agy ? [{ path: agy, tagged: agyTag !== undefined }] : [])];
+  const untaggedHomes = discovered.filter((h) => !h.tagged).map((h) => basename(h.path));
+  const wall = untaggedHomes.length === 0 && Object.values(cfg.homes ?? {}).includes('work');
+  await drain(readClaude(claude, o.year, o.tz, projects, statuses));
+  await drain(readCodex(codex, o.year, o.tz, projects, statuses, (h) => homeTagFor(cfg, h)));
+  await drain(readAntigravity(agy, o.year, o.tz, projects, statuses, agyTag));
   for (const r of discoverRepos([...cfg.roots, ...(o.extraRoots ?? [])])) projects.addRoot(r);
   const emails = cfg.emails.length ? cfg.emails : defaultEmails();
   await drain(readGit(projects.repoRoots(), emails, o.year, o.tz, projects, statuses));
   const extra = o.extraReaders ?? [({ year, statuses }) => readSanduhr(sanduhrVault(), year, statuses),
     ({ year, tz, statuses }) => readDecisions(o.decisionsFile, year, tz, cfg, statuses)];
   for (const r of extra) await drain(r({ year: o.year, tz: o.tz, projects, statuses }));
+  // A project is one tag everywhere: the strongest any of its events carries. This is what makes a project
+  // touched from a work home work in every event, including those read from a personal home or from git.
+  const finalTag = new Map<string, Tag>();
+  for (const e of events) if ('project' in e) finalTag.set(e.project.id, strongest(finalTag.get(e.project.id), e.project.tag));
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i];
+    if ('project' in e && finalTag.get(e.project.id) !== e.project.tag)
+      events[i] = { ...e, project: { ...e.project, tag: finalTag.get(e.project.id)! } } as Event;
+  }
   // Work names never leave the machine, and personal names are masked unless asked otherwise.
   // Real personal names go to the local map only, never into the events file.
   const maskPersonal = !o.keepNames && cfg.maskNames !== false;
   const real: Record<string, string> = {};
+  const workReal: Record<string, string> = {};   // real work names; written only on the opt-in
   const scrubbed = events.map((e): Event => {
     if (!('project' in e)) return e;
     const { tag, id, name } = e.project;
     if (tag === 'excluded') return e;
     if (tag === 'personal') real[id] = name;
+    if (tag === 'work' && name !== WORK_NAME && name !== pseudonym(id)) workReal[id] = name;
     const masked = tag === 'work' || maskPersonal;
     if (!masked) return e;
     const out = { ...e, project: { ...e.project, name: tag === 'work' ? WORK_NAME : pseudonym(id) } } as Event;
@@ -61,6 +90,15 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
     const drop = new Set(projects.excludedIds());
     for (const e of events) if ('project' in e && e.project.tag === 'work') drop.add(e.project.id);
     writeNameMap(real, o.namesPath, [...drop].filter((id) => !(id in real)));
+  }
+  if (o.workNamesPath) {
+    // Opt-in only. Off, the file never gains an entry and any entry for an id seen this run is removed.
+    const keep = o.keepWorkNames === true || cfg.keepWorkNames === true;
+    const seen = new Set<string>();
+    for (const e of events) if ('project' in e) seen.add(e.project.id);
+    const drop = new Set(projects.excludedIds());
+    for (const id of seen) if (!keep || !(id in workReal)) drop.add(id);
+    writeIdMap(o.workNamesPath, keep ? workReal : {}, [...drop]);
   }
   if (o.iconsPath) {
     // Icons follow names: personal projects with a repo root only, and work or excluded ids are dropped.
@@ -76,6 +114,7 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
     writeIconMap(found, o.iconsPath, [...[...drop].filter((id) => !(id in real)), ...gone]);
   }
   o.onStats?.({ defaulted: projects.defaultedCount(), defaultTag: projects.defaultedTag() });
+  o.onWall?.({ wall, untaggedHomes, keepWorkNames: o.keepWorkNames === true || cfg.keepWorkNames === true });
   return { version: 1, host: hostLabel(o.host ?? hostname()), year: o.year, generatedAt: new Date().toISOString(),
-    sources: statuses, events: scrubbed, excluded: projects.excludedIds().sort() };
+    sources: statuses, events: scrubbed, excluded: projects.excludedIds().sort(), wall };
 }

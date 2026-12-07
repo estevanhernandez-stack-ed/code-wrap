@@ -106,7 +106,7 @@ export function openReview(r: WrappedReport, current = 0): Promise<ReviewResult 
       const x = result('all');
       const index = x.report.cards.findIndex((c) => c.id === id);
       return index < 0 ? '' : renderCard(x.report.cards[index], x.names, r.year, sourcesLine(r),
-        { index, total: r.cards.length }, x.icons).outerHTML;
+        { index, total: r.cards.length }, x.icons, r.scope).outerHTML;
     };
   }
 

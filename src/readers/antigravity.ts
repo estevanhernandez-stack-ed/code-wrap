@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import type { Event, SourceStatus } from '../types.js';
+import type { Event, SourceStatus, Tag } from '../types.js';
 import type { ProjectResolver } from '../project.js';
 import { readJsonl, str, num, validIso } from './jsonl.js';
 import { inYear } from '../crunch/time.js';
@@ -35,7 +35,7 @@ async function workspaces(home: string): Promise<Map<string, string>> {
 }
 
 export async function* readAntigravity(home: string | undefined, year: number, tz: string, projects: ProjectResolver,
-  statuses: SourceStatus[]): AsyncGenerator<Event> {
+  statuses: SourceStatus[], sourceTag?: Tag): AsyncGenerator<Event> {
   const status: SourceStatus = { name: 'antigravity', status: home ? 'read' : 'not-found', events: 0, badLines: 0 };
   statuses.push(status);
   if (!home) return;
@@ -49,7 +49,7 @@ export async function* readAntigravity(home: string | undefined, year: number, t
     const file = join(home, 'brain', conv, '.system_generated', 'logs', 'transcript.jsonl');
     if (!existsSync(file)) continue;
     try {
-      const project = projects.resolve(ws.get(conv));
+      const project = projects.resolve(ws.get(conv), sourceTag);
       if (project.tag === 'excluded') { readable++; continue; }
       let n = 0;
       for await (const d of readJsonl(file, counter)) {

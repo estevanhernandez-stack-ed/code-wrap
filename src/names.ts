@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 const dataDir = () => join(homedir(), '.coding-wrapped');
 export const namesPath = () => join(dataDir(), 'names.json');
 export const iconsPath = () => join(dataDir(), 'icons.json');
+export const workNamesPath = () => join(dataDir(), 'work-names.json');
 
 /** Read a local project id -> string map (names, icon paths). Anything unreadable or malformed is {}. */
 export function readIdMap(path: string): Record<string, string> {
