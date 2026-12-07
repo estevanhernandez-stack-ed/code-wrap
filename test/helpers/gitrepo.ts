@@ -11,6 +11,7 @@ export function makeRepo(dir: string, commits: FakeCommit[], attributes = ''): s
   mkdirSync(dir, { recursive: true });
   git(dir, ['init', '-q', '-b', 'main']);
   git(dir, ['config', 'core.autocrlf', 'false']);
+  git(dir, ['config', 'commit.gpgsign', 'false']);
   if (attributes) writeFileSync(join(dir, '.gitattributes'), attributes);
   for (const c of commits) {
     for (const [p, content] of Object.entries(c.files)) {

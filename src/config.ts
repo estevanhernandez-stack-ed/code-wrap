@@ -1,6 +1,6 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import type { Tag } from './types.js';
 
 export interface Config {
@@ -29,3 +29,24 @@ export function loadConfig(path = configPath()): Config {
 const RANK: Record<Tag, number> = { personal: 0, work: 1, excluded: 2 };
 export const strongest = (...tags: (Tag | undefined)[]): Tag =>
   tags.reduce<Tag>((a, t) => (t && RANK[t] > RANK[a] ? t : a), 'personal');
+
+export const norm = (p: string) => resolve(p).split(sep).join('/').toLowerCase();
+
+export function folderTagFor(cfg: Config, path: string): Tag | undefined {
+  const np = norm(path);
+  const hits: Tag[] = [];
+  for (const [k, tag] of Object.entries(cfg.tags.folders)) {
+    const nk = norm(k).replace(/\/+$/, '');
+    if (np === nk || np.startsWith(nk + '/')) hits.push(tag);
+  }
+  return hits.length ? strongest(...hits) : undefined;
+}
+
+export function repoTagFor(cfg: Config, name: string, root: string | undefined): Tag | undefined {
+  const nr = root ? norm(root) : undefined;
+  const hits: Tag[] = [];
+  for (const [k, tag] of Object.entries(cfg.tags.repos)) {
+    if (k === name || (nr !== undefined && norm(k) === nr)) hits.push(tag);
+  }
+  return hits.length ? strongest(...hits) : undefined;
+}
