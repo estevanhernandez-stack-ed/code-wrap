@@ -1,0 +1,119 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Event, SourceStatus } from '../types.js';
+import type { ProjectResolver } from '../project.js';
+import { inYear } from '../crunch/time.js';
+
+export const IMPORT_CAP = 5000;
+const LOCKFILES = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|Pipfile\.lock|uv\.lock|composer\.lock|Gemfile\.lock|go\.sum|packages\.lock\.json|[^/]+\.lock)$/i;
+const GENERATED = /(^|\/)(dist|build|out|vendor|node_modules|\.next|coverage|target|bin|obj)\/|\.min\.(js|css)$|\.g\.cs$|\.designer\.cs$|\.map$/i;
+export const isExcludedPath = (p: string) => LOCKFILES.test(p) || GENERATED.test(p);
+
+const git = (cwd: string, args: string[], input?: string) =>
+  execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, input, stdio: ['pipe', 'pipe', 'ignore'] });
+
+const isoOf = (s: string | undefined): string | undefined => {
+  const d = new Date(s ?? '');
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+};
+
+export function defaultEmails(): string[] {
+  try { return [git(process.cwd(), ['config', '--global', 'user.email']).trim().toLowerCase()].filter(Boolean); }
+  catch { return []; }
+}
+
+export function discoverRepos(roots: string[], depth = 3): string[] {
+  const out: string[] = [];
+  const visit = (d: string, left: number) => {
+    if (existsSync(join(d, '.git'))) { out.push(d); return; }
+    if (left === 0) return;
+    let names: string[]; try { names = readdirSync(d); } catch { return; }
+    for (const n of names) {
+      if (n.startsWith('.') || n === 'node_modules') continue;
+      const p = join(d, n);
+      try { if (statSync(p).isDirectory()) visit(p, left - 1); } catch { /* skip */ }
+    }
+  };
+  roots.forEach((r) => visit(r, depth));
+  return out;
+}
+
+function attrExcluded(repo: string, paths: string[]): Set<string> {
+  const out = new Set<string>();
+  if (!paths.length) return out;
+  try {
+    const raw = git(repo, ['check-attr', '-z', 'filter', 'linguist-generated', '--stdin'], paths.join('\0') + '\0');
+    const f = raw.split('\0');
+    for (let i = 0; i + 2 < f.length; i += 3) {
+      const [path, attr, value] = [f[i], f[i + 1], f[i + 2]];
+      if ((attr === 'filter' && value === 'lfs') || (attr === 'linguist-generated' && (value === 'set' || value === 'true'))) out.add(path);
+    }
+  } catch { /* no attributes */ }
+  return out;
+}
+
+export async function* readGit(repos: string[], emails: string[], year: number, tz: string, projects: ProjectResolver,
+  statuses: SourceStatus[]): AsyncGenerator<Event> {
+  const status: SourceStatus = { name: 'git', status: repos.length ? 'read' : 'not-found', events: 0, badLines: 0 };
+  statuses.push(status);
+  const mine = new Set(emails.map((e) => e.toLowerCase()));
+  const seen = new Set<string>();
+  const since = `${year - 1}-12-30`, until = `${year + 1}-01-02`;   // widened; inYear() trims by local time
+  let readable = 0;
+  let failure: string | undefined;
+  const emit = (e: Event & { at: string }) => {
+    status.events++;
+    if (!status.earliest || e.at < status.earliest) status.earliest = e.at;
+    return e;
+  };
+  for (const repo of repos) {
+    const project = projects.resolve(repo, 'personal');
+    if (project.tag === 'excluded') continue;
+    let raw: string;
+    try {
+      raw = git(repo, ['log', '--all', '--no-merges', '--numstat', '--no-renames', `--since=${since}`, `--until=${until}`,
+        '--format=%x1e%H%x1f%aI%x1f%ae%x1f%s']);
+    } catch (e) { failure = (e as Error).constructor.name; continue; }
+    readable++;
+    const commits = raw.split('\x1e').slice(1).flatMap((block) => {
+      const [head, ...rest] = block.split('\n');
+      const [sha, atRaw, email, ...subj] = head.split('\x1f');
+      const at = isoOf(atRaw);
+      if (!sha || !at || !email) { status.badLines++; return []; }
+      const files = rest.filter(Boolean).map((l) => l.split('\t')).filter((p) => p.length === 3);
+      return [{ sha, at, email: email.toLowerCase(), subject: subj.join('\x1f'), files }];
+    }).filter((c) => mine.has(c.email) && inYear(c.at, year, tz) && !seen.has(c.sha));
+    if (!commits.length) continue;
+    const allPaths = [...new Set(commits.flatMap((c) => c.files.map((f) => f[2])))];
+    const attr = attrExcluded(repo, allPaths);
+    for (const c of commits) {
+      seen.add(c.sha);
+      let added = 0, deleted = 0;
+      for (const [a, d, p] of c.files) {
+        if (a === '-' || isExcludedPath(p) || attr.has(p)) continue;
+        added += Number(a) || 0; deleted += Number(d) || 0;
+      }
+      yield emit({ kind: 'commit', sha: c.sha, at: c.at, project, added, deleted, excludedAsImport: added > IMPORT_CAP, files: c.files.length });
+      if (/\(#\d+\)\s*$/.test(c.subject)) yield emit({ kind: 'pr', sha: c.sha, at: c.at, project });
+    }
+    try {
+      const merges = git(repo, ['log', '--all', '--merges', `--since=${since}`, `--until=${until}`, '--format=%H%x1f%aI%x1f%s']);
+      for (const l of merges.split('\n').filter(Boolean)) {
+        const [sha, atRaw, ...subj] = l.split('\x1f');
+        const iso = isoOf(atRaw);
+        if (iso && subj.join('\x1f').startsWith('Merge pull request #') && inYear(iso, year, tz) && !seen.has(sha)) {
+          seen.add(sha);
+          yield emit({ kind: 'pr', sha, at: iso, project });
+        }
+      }
+      const tags = git(repo, ['for-each-ref', 'refs/tags', '--format=%(refname:short)%1f%(creatordate:iso-strict)']);
+      for (const l of tags.split('\n').filter(Boolean)) {
+        const [name, atRaw] = l.split('\x1f');
+        const iso = isoOf(atRaw);
+        if (iso && inYear(iso, year, tz)) yield emit({ kind: 'tag', name, at: iso, project });
+      }
+    } catch { /* merges and tags are best effort */ }
+  }
+  if (failure && readable === 0) { status.status = 'failed'; status.error = failure; }
+}
