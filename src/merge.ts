@@ -1,9 +1,13 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import type { Event, EventsFile, ProjectRef, SourceStatus, Tag } from './types.js';
+import { createHash } from 'node:crypto';
+import { WORK_NAME, type Event, type EventsFile, type ProjectRef, type SourceStatus, type Tag } from './types.js';
 import { strongest } from './config.js';
 
-export const WORK_NAME = 'a work project';
+const HASHED_TAG = /^tag-[0-9a-f]{12}$/;
+/** Tag names on work projects can carry product names; hash them. Idempotent. */
+export const workTagName = (name: string): string =>
+  HASHED_TAG.test(name) ? name : `tag-${createHash('sha256').update(name).digest('hex').slice(0, 12)}`;
 
 export function eventKey(e: Event): string {
   switch (e.kind) {
@@ -38,10 +42,16 @@ export function mergeEvents(files: EventsFile[]): EventsFile {
   const events: Event[] = [];
   for (const f of files) for (const e of f.events) {
     if ('project' in e && (excluded.has(e.project.id) || tagOf.get(e.project.id) === 'excluded')) continue;
-    const k = eventKey(e);
+    let out: Event = e;
+    if ('project' in e) {
+      const project = refFor(e.project);
+      out = { ...e, project } as Event;
+      if (out.kind === 'tag' && project.tag === 'work') out = { ...out, name: workTagName(out.name) };
+    }
+    const k = eventKey(out);
     if (seen.has(k)) continue;
     seen.add(k);
-    events.push('project' in e ? { ...e, project: refFor(e.project) } as Event : e);
+    events.push(out);
   }
 
   const sources = new Map<string, SourceStatus>();
@@ -53,7 +63,7 @@ export function mergeEvents(files: EventsFile[]): EventsFile {
     if (s.status === 'read') prev.status = 'read';
     if (s.earliest && (!prev.earliest || s.earliest < prev.earliest)) prev.earliest = s.earliest;
   }
-  return { version: 1, host: [...new Set(files.map((f) => f.host))].sort().join('+'), year,
+  return { version: 1, host: [...new Set(files.flatMap((f) => f.host.split('+')))].sort().join('+'), year,
     generatedAt: new Date().toISOString(), sources: [...sources.values()], events, excluded: [...excluded].sort() };
 }
 

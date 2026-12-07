@@ -59,6 +59,15 @@ it('scrubs work project names at collect and carries excluded ids', async () => 
   expect(f.excluded[0]).toMatch(/^[0-9a-f]{12}$/);
 });
 
+it('hashes work-tagged git tag names at collect', async () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-wtag-'));
+  makeRepo(join(t, 'portal'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': lines(2) }, tag: 'acme-portal-2.1' }]);
+  const f = await collect({ year: 2026, tz: 'UTC', homes: empty, extraReaders: [],
+    cfg: cfg([t], { tags: { folders: {}, repos: { portal: 'work' } } }) });
+  expect(JSON.stringify(f)).not.toContain('acme-portal');
+  expect(f.events.some((e) => e.kind === 'tag' && /^tag-[0-9a-f]{12}$/.test(e.name))).toBe(true);
+});
+
 it('host label is lowercased and reduced to [a-z0-9-]', async () => {
   const f = await collect({ year: 2026, tz: 'UTC', cfg: cfg([]), homes: empty, extraReaders: [], host: "Este's  MacBook_Pro" });
   expect(f.host).toBe('este-s-macbook-pro');

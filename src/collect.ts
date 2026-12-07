@@ -6,7 +6,8 @@ import { readClaude, claudeDirs, type ClaudeDir } from './readers/claude.js';
 import { readCodex, codexHomes } from './readers/codex.js';
 import { readAntigravity, antigravityHome } from './readers/antigravity.js';
 import { readGit, discoverRepos, defaultEmails } from './readers/git.js';
-import { WORK_NAME } from './merge.js';
+import { WORK_NAME } from './types.js';
+import { workTagName } from './merge.js';
 
 export interface CollectOptions {
   year: number; tz: string; cfg: Config; extraRoots?: string[]; extraConfigDirs?: string[]; host?: string;
@@ -31,8 +32,11 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   await drain(readGit(projects.repoRoots(), emails, o.year, o.tz, projects, statuses));
   for (const r of o.extraReaders ?? []) await drain(r({ year: o.year, tz: o.tz, projects, statuses }));
   // Work names never leave the machine: scrub them here, before any file is written.
-  const scrubbed = events.map((e) =>
-    'project' in e && e.project.tag === 'work' ? ({ ...e, project: { ...e.project, name: WORK_NAME } } as Event) : e);
+  const scrubbed = events.map((e): Event => {
+    if (!('project' in e) || e.project.tag !== 'work') return e;
+    const out = { ...e, project: { ...e.project, name: WORK_NAME } } as Event;
+    return out.kind === 'tag' ? { ...out, name: workTagName(out.name) } : out;
+  });
   return { version: 1, host: hostLabel(o.host ?? hostname()), year: o.year, generatedAt: new Date().toISOString(),
     sources: statuses, events: scrubbed, excluded: projects.excludedIds().sort() };
 }

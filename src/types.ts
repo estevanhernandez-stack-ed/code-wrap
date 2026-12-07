@@ -1,6 +1,8 @@
 export type AgentId = 'claude' | 'codex' | 'antigravity';
 export type Tag = 'personal' | 'work' | 'excluded';
 
+export const WORK_NAME = 'a work project';
+
 export interface ProjectRef { id: string; name: string; tag: Tag }
 
 export type Event =

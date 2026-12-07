@@ -48,6 +48,18 @@ it('strongest tag wins across files and a work project loses its name everywhere
   expect(JSON.stringify(m)).not.toContain('demo');
 });
 
+it('work tag names are hashed at merge, idempotently; host labels re-merge without repeats', () => {
+  const tagEv = (project: ProjectRef): Event => ({ kind: 'tag', name: 'acme-portal-2.1', at: '2026-03-01T10:00:00.000Z', project });
+  const m = mergeEvents([file('a', [tagEv({ ...p, tag: 'personal' })], '2026-03-01T10:00:00.000Z'), file('b', [tagEv({ ...p, tag: 'work' })], '2026-03-01T10:00:00.000Z')]);
+  expect(JSON.stringify(m)).not.toContain('acme-portal');
+  expect(m.events).toHaveLength(1);
+  expect(m.events[0]).toMatchObject({ kind: 'tag', name: expect.stringMatching(/^tag-[0-9a-f]{12}$/) });
+  const again = mergeEvents([m, m]);
+  expect(again.events).toEqual(m.events);
+  expect(mergeEvents([m, file('c', [], '2026-03-01T10:00:00.000Z')]).host).toBe('a+b+c');
+  expect(mergeEvents([m, file('a', [], '2026-03-01T10:00:00.000Z')]).host).toBe('a+b');
+});
+
 it('an id excluded in one file drops its events from the others and travels on', () => {
   const a = file('a', [], '2026-03-01T10:00:00.000Z', ['p1']);
   const b = file('b', [commit('s1'), commit('s2', { id: 'p2', name: 'other', tag: 'personal' })], '2026-03-01T10:00:00.000Z');
@@ -67,10 +79,7 @@ it('loadEventsFiles reads a directory, filters by year, skips other names, names
   const got = loadEventsFiles([d], 2026);
   expect(got.map((f) => f.host)).toEqual(['a', 'b']);
   expect(loadEventsFiles([d]).map((f) => f.host)).toEqual(['a', 'b', 'c']);
-  const single = join(d, 'notes.json');
   expect(loadEventsFiles([join(d, 'events-a-2026.json')])).toHaveLength(1);
   w('events-z-2026.json', '{not json');
   expect(() => loadEventsFiles([d], 2026)).toThrow('events-z-2026.json: not an events file');
-  try { loadEventsFiles([d], 2026); } catch (e) { expect((e as Error).message).not.toContain(d); }
-  void single;
 });

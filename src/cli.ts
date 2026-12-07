@@ -43,7 +43,7 @@ commands.collect = async (_rest, v, print) => {
   const f = await collect(opts(v));
   const out = (v.out as string) ?? `events-${f.host}-${f.year}.json`;
   writeFileSync(out, JSON.stringify(f));
-  print(`Wrote ${out}: ${f.events.length} events. It holds project names and times; keep it to yourself.`);
+  print(`Wrote ${out}: ${f.events.length} events. It holds project names and times; keep it to yourself. Change the machine label with --host.`);
   return 0;
 };
 commands.merge = async (rest, v, print) => {
