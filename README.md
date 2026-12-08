@@ -82,6 +82,7 @@ Tag it so it never mixes with your own year. Tags are `personal` (the default), 
 - A `work` project counts in the totals but is always named "a work project" in a combined or personal report.
 - An `excluded` project is dropped before anything is written. It never becomes an event.
 - On a work machine, `--work-surface` (or `"defaultTag": "work"`) makes every untagged project work. Explicit tags still win. `sources` prints how many projects had no tag.
+- A folder or repo tag in config also beats the tag of the agent home a session came from. A personal repo you once opened from a work home stays personal if you tag it `personal`. Untagged, it turns work everywhere (the strongest tag wins). `excluded` always wins.
 
 ### Tenant wall and split reports
 

@@ -16,7 +16,11 @@ export class ProjectResolver {
   private excluded = new Set<string>();
   private defaulted = new Set<string>();
   private explicitIds = new Set<string>();
+  private configTags = new Map<string, Tag>();
   constructor(private cfg: Config) {}
+
+  /** The tag config `tags.folders` / `tags.repos` gave this project, if any. It overrides home-derived tags. */
+  configTagOf(id: string): Tag | undefined { return this.configTags.get(id); }
 
   private findRoot(cwd: string): string | undefined {
     let d = resolve(cwd);
@@ -64,7 +68,13 @@ export class ProjectResolver {
       return { id, name: 'unknown', tag: this.tagOf(id, [sourceTag]) };
     }
     const p = this.identify(cwd);
-    const tag = this.tagOf(p.id, [sourceTag, folderTagFor(this.cfg, cwd), repoTagFor(this.cfg, p.name, p.root)]);
+    const folder = folderTagFor(this.cfg, cwd), repo = repoTagFor(this.cfg, p.name, p.root);
+    const merged = this.tagOf(p.id, [sourceTag, folder, repo]);
+    // A tag set in config for the folder or repo beats the tag inherited from the agent home: a personal repo
+    // opened from a work home stays personal. An excluded home still wins; it is never read anyway.
+    const cfgTag = folder || repo ? strongest(folder, repo) : undefined;
+    if (cfgTag) this.configTags.set(p.id, strongest(this.configTags.get(p.id), cfgTag));
+    const tag = cfgTag && merged !== 'excluded' ? cfgTag : merged;
     if (tag === 'excluded') this.excluded.add(p.id);
     return { id: p.id, name: p.name, tag };
   }

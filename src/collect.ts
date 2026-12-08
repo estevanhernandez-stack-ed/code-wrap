@@ -85,9 +85,15 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   for (const r of extra) await drain(r({ year: o.year, tz: o.tz, projects, statuses }));
   // A project is one tag everywhere: the strongest any of its events carries. This is what makes a project
   // touched from a work home work in every event, including those read from a personal home or from git.
+  // A folder or repo tag set in config beats that: it is the owner's word on the project, so a personal repo
+  // once opened from a work home stays personal. Excluded still wins over everything.
   const finalTag = new Map<string, Tag>();
   for (const id of projects.excludedIds()) finalTag.set(id, 'excluded');
   for (const e of events) if ('project' in e) finalTag.set(e.project.id, strongest(finalTag.get(e.project.id), e.project.tag));
+  for (const [id, tag] of finalTag) {
+    const cfgTag = projects.configTagOf(id);
+    if (cfgTag && tag !== 'excluded') finalTag.set(id, cfgTag);
+  }
   // An id that is excluded anywhere loses every event, whichever reader saw it. Dropped, never retagged:
   // excluded events would pass the scrub below with their real names.
   const kept: Event[] = [];

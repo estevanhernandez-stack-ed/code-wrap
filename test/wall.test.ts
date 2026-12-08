@@ -76,6 +76,40 @@ it('a project touched from a work home and a personal home is work in every even
   expect(personal.length).toBeGreaterThan(0);
 });
 
+it('a repo tagged personal in config stays personal in every event, even when a work home touched it', async () => {
+  const mine = makeRepo(join(home, 'code', 'my-flagship'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': lines(2) } }]);
+  const job = makeRepo(join(home, 'code', 'employer-app'), [{ at: '2026-03-01T11:00:00Z', email: 'me@example.com', files: { 'b.txt': lines(4) } }]);
+  const w1 = claudeHome('cfg-work', mine, 'sw1');
+  const w2 = claudeHome('cfg-work2', job, 'sw2');
+  const p = claudeHome('cfg-me', mine, 'sp1');
+  const f = await collect({ year: 2026, tz: 'UTC', homes: homesOf([w1, w2, p]), extraReaders: [],
+    cfg: base({ roots: [join(home, 'code')], homes: { [w1]: 'work', [w2]: 'work', [p]: 'personal' },
+      tags: { folders: {}, repos: { 'my-flagship': 'personal' } } }) });
+  expect(f.wall).toBe(true);
+  const tagsOf = (session: string) => new Set(f.events.filter((e) => 'session' in e && e.session === session).map((e) => 'project' in e ? e.project.tag : ''));
+  expect(tagsOf('sw1')).toEqual(new Set(['personal']));            // work home, personal repo: the config tag wins
+  expect(tagsOf('sp1')).toEqual(new Set(['personal']));
+  expect(tagsOf('sw2')).toEqual(new Set(['work']));                // untagged repo from a work home is still work
+  const flagshipIds = new Set(f.events.filter((e) => 'session' in e && (e.session === 'sw1' || e.session === 'sp1')).map((e) => 'project' in e ? e.project.id : ''));
+  expect(f.events.filter((e) => 'project' in e && flagshipIds.has(e.project.id)).every((e) => 'project' in e && e.project.tag === 'personal')).toBe(true); // git too
+  expect(JSON.stringify(f)).not.toContain('employer-app');
+});
+
+it('a config tag never lifts an excluded project, and a work folder tag beats a personal home', async () => {
+  const gone = makeRepo(join(home, 'code', 'secret'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': lines(2) } }]);
+  const job = makeRepo(join(home, 'work', 'client'), [{ at: '2026-03-01T11:00:00Z', email: 'me@example.com', files: { 'b.txt': lines(4) } }]);
+  const p1 = claudeHome('cfg-me', gone, 'sx');
+  const p2 = claudeHome('cfg-me2', job, 'sy');
+  const f = await collect({ year: 2026, tz: 'UTC', homes: homesOf([p1, p2]), extraReaders: [],
+    cfg: base({ roots: [join(home, 'code'), join(home, 'work')], homes: { [p1]: 'personal', [p2]: 'personal' },
+      tags: { folders: { [join(home, 'code', 'secret')]: 'excluded', [join(home, 'work')]: 'work' }, repos: { secret: 'personal' } } }) });
+  expect(f.events.some((e) => 'session' in e && e.session === 'sx')).toBe(false);
+  expect(JSON.stringify(f)).not.toContain('secret');
+  const sy = f.events.filter((e) => 'session' in e && e.session === 'sy');
+  expect(sy.length).toBeGreaterThan(0);
+  expect(sy.every((e) => 'project' in e && e.project.tag === 'work')).toBe(true);
+});
+
 it('wall is false when a discovered home is untagged; personal-only homes are walled', async () => {
   const a = claudeHome('cfg-a', join(home, 'x'), 's1');
   const b = claudeHome('cfg-b', join(home, 'y'), 's2');
