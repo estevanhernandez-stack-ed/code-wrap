@@ -6,6 +6,23 @@ import type { ReviewResult } from './review.js';
 
 const two = (n: number) => String(n).padStart(2, '0');
 
+// html-to-image drops the stylesheet rules on SVG parts (the clock dial's spokes and ring, the token sparkline), so
+// they came out black or missing in PNGs and video. Write each SVG element's computed paint onto it as attributes
+// first; the card is a throwaway off-screen copy, so nothing on screen changes.
+const SVG_PAINT = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin',
+  'stroke-dasharray', 'opacity', 'stop-color', 'stop-opacity', 'font-family', 'font-size', 'font-weight', 'letter-spacing'];
+export function inlineSvgPaint(root: Element): void {
+  for (const el of root.querySelectorAll('svg, svg *')) {
+    const cs = getComputedStyle(el);
+    for (const p of SVG_PAINT) {
+      const v = cs.getPropertyValue(p);
+      if (v) el.setAttribute(p, v);
+    }
+    const color = cs.getPropertyValue('color');   // currentColor in fills and gradient stops
+    if (color) (el as SVGElement).style.color = color;
+  }
+}
+
 /** One card as a 1080x1920 PNG. It is rendered off-screen under <html>, so it takes the current theme. */
 export async function cardPng(card: Card, names: NameMap, r: Pick<WrappedReport, 'year' | 'sources' | 'scope'>,
   pos: CardPos, icons: ProjectIcons = {}): Promise<Blob> {
@@ -21,6 +38,7 @@ export async function cardPng(card: Card, names: NameMap, r: Pick<WrappedReport,
   try {
     await document.fonts.ready;
     fitCard(el);
+    inlineSvgPaint(el);
     const b = await toBlob(el, { width: 1080, height: 1920, pixelRatio: 1, cacheBust: true });
     if (!b) throw new Error('card render failed');
     return b;
