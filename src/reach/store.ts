@@ -7,7 +7,9 @@ const ENV = ['STORE_TENANT_ID', 'STORE_CLIENT_ID', 'STORE_CLIENT_SECRET'] as con
 class HttpError extends Error { constructor(public status: number) { super(`HTTP ${status}`); } }
 
 /**
- * Microsoft Store installs (Partner Center "acquisitions") for every app on the account, by month and by market.
+ * Microsoft Store installs for every app on the account, by month and by market. This is Partner Center's installs
+ * report (successful installs, the number its dashboard shows), not acquisitions: acquisitions count each account
+ * once, so they read about half the installs (RoRoRo 2026: 4,772 acquisitions, 9,924 installs).
  * Uses the same Azure AD application as the store listing console: three environment variables, a client-credentials
  * token from the v1 endpoint (it takes `resource`, not `scope`). Read only. The token is held in memory and never
  * printed or written.
@@ -35,12 +37,13 @@ export async function fetchStore(year: number, through: string, o: { fetch?: Fet
     const markets: Record<string, number> = {};
     for (const a of (list.value ?? []) as { id: string; primaryName?: string }[]) {
       const app: StoreApp = { id: a.id, name: a.primaryName ?? a.id, installs: 0, byMonth: {} };
-      let url: string | undefined = `${BASE}/analytics/appacquisitions?applicationId=${encodeURIComponent(a.id)}`
-        + `&startDate=${year}-01-01&endDate=${through}&aggregationLevel=month&groupby=market&top=10000`;
+      // groupby date,market gives daily rows with a date; without date in groupby the report returns date null.
+      let url: string | undefined = `${BASE}/analytics/installs?applicationId=${encodeURIComponent(a.id)}`
+        + `&startDate=${year}-01-01&endDate=${through}&aggregationLevel=day&groupby=date,market&top=10000`;
       while (url) {
         const page = await get(url);
-        for (const row of (page.Value ?? []) as { date?: string; market?: string; acquisitionQuantity?: number }[]) {
-          const q = Number(row.acquisitionQuantity) || 0;
+        for (const row of (page.Value ?? []) as { date?: string | null; market?: string | null; successfulInstallCount?: number }[]) {
+          const q = Number(row.successfulInstallCount) || 0;
           if (!q || !row.date?.startsWith(String(year))) continue;
           const ym = row.date.slice(0, 7);
           app.installs += q;
@@ -48,7 +51,7 @@ export async function fetchStore(year: number, through: string, o: { fetch?: Fet
           if (row.market) markets[row.market] = (markets[row.market] ?? 0) + q;
         }
         const next = page['@nextLink'] as string | undefined;
-        url = next ? (next.startsWith('http') ? next : `https://manage.devcenter.microsoft.com/v1.0/my/${next.replace(/^\/+/, '')}`) : undefined;
+        url = next ? (next.startsWith('http') ? next : `${BASE}/${next.replace(/^\/+/, '')}`) : undefined;
       }
       apps.push(app);
     }

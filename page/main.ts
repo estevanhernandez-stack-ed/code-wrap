@@ -1,5 +1,5 @@
 import type { WrappedReport } from '../src/crunch/types.js';
-import { renderCard, sourcesLine, type NameMap } from './cards.js';
+import { renderCard, fitCard, sourcesLine, type NameMap } from './cards.js';
 import { openReview, loadCaps } from './review.js';
 import { exportAll, exportOne, exportNarrated, download } from './export.js';
 import { recordVideo, videoSeconds } from './video.js';
@@ -40,15 +40,21 @@ export function startPlayer(r: WrappedReport, stage: HTMLElement) {
   const show = () => {
     const frame = document.createElement('div');
     frame.className = 'frame';
-    frame.append(renderCard(r.cards[i], names, r.year, sources, { index: i, total }, r.projectIcons ?? {}, r.scope));
+    const card = renderCard(r.cards[i], names, r.year, sources, { index: i, total }, r.projectIcons ?? {}, r.scope);
+    frame.append(card);
     stage.replaceChildren(frame);
+    void document.fonts.ready.then(() => fitCard(card));
     $('pos').textContent = `${i + 1} / ${total}`;
     $<HTMLButtonElement>('prev').disabled = i === 0;
     $<HTMLButtonElement>('next').disabled = i === total - 1;
   };
   $('prev').onclick = () => { i = Math.max(0, i - 1); show(); };
   $('next').onclick = () => { i = Math.min(total - 1, i + 1); show(); };
-  $('theme').onclick = () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+  $('theme').onclick = () => {
+    setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+    const card = stage.querySelector<HTMLElement>('.card');   // the two looks lay out differently: fit again
+    if (card) fitCard(card);
+  };
   const exportBtn = $<HTMLButtonElement>('export');
   exportBtn.onclick = async () => {
     const at = i;   // the player must not drift under the dialog

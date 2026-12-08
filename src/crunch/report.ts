@@ -25,9 +25,10 @@ export function buildReport(raw: Metrics, o: { scope?: Scope; revealWork?: Reado
   const reveal = o.revealWork ?? new Set<string>();
   const m = scrub(raw, reveal);
   const agentCov = m.coverage.filter((c) => c.agent !== 'git' && c.since > `${m.year}-01-07`);
-  const coverage = agentCov.length
+  // Three or more agents say "since" once, so the footer stays at two lines.
+  const coverage = !agentCov.length ? undefined : agentCov.length < 3
     ? agentCov.map((c) => `${AGENT_NAME[c.agent as keyof typeof AGENT_NAME]} since ${fmtDay(c.since)}`).join(' · ')
-    : undefined;
+    : `Since: ${agentCov.map((c) => `${AGENT_NAME[c.agent as keyof typeof AGENT_NAME]} ${fmtDay(c.since)}`).join(' · ')}`;
   const cards: Card[] = [];
   const add = (c: Card, show: boolean) => { if (show) cards.push(c); };
   const agentShare = m.linesAdded && m.agentLines ? Math.min(1, m.agentLines / m.linesAdded) : null;

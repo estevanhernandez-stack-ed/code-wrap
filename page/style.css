@@ -314,6 +314,10 @@ ul, ol { list-style: none; }
 .pmark.pm-l { --pm: 132px; }
 .top li .pmark { align-self: center; }
 .top li { grid-template-columns: 90px var(--pm-col, 72px) 1fr auto; }
+.top.no-mark li { grid-template-columns: 90px 1fr auto; }
+.top.no-mark .pname { font-size: 52px; }
+/* fitCard: a body taller than its space is laid out wider and scaled down to fit above the footer. */
+.body.squeezed { transform: scale(var(--squeeze)); transform-origin: top left; width: calc(100% / var(--squeeze)); }
 .name-row { margin-top: var(--s-8); display: flex; align-items: center; gap: var(--s-4); }
 .name-row .hero-name { margin-top: 0; min-width: 0; }
 

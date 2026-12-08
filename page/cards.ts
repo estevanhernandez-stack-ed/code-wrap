@@ -248,7 +248,7 @@ const BODY: Record<Card['id'], Body> = {
     return `${title('Out in the world.')}
       <div class="hero-block"><b class="hero" style="--fs:${fit(big(heroN), 300)}px">${big(heroN)}</b><div class="unit">${unit}</div></div>
       ${d.installs > 0 && d.countries > 1 ? `<p class="lede">Across <b>${n(d.countries)}</b> countries${markets.length ? `, led by ${markets.map((m) => esc(country(m.market))).join(', ')}` : ''}.</p>` : ''}
-      ${apps.length > 1 ? `<ol class="top">${apps.map((a, i) => `<li style="--w:${(a.installs / max).toFixed(4)}">
+      ${apps.length > 1 ? `<ol class="top no-mark">${apps.map((a, i) => `<li style="--w:${(a.installs / max).toFixed(4)}">
         <span class="rank">${two(i + 1)}</span><span class="pname">${esc(names(a.name))}</span><b>${n(a.installs)}</b></li>`).join('')}</ol>` : ''}
       ${d.installs > 0 && (d.clicks > 0 || d.impressions > 0) ? `<p class="fine">Search: <b>${big(d.clicks)}</b> clicks from <b>${big(d.impressions)}</b> impressions${sites.length === 1 ? ` on ${esc(names(sites[0].name))}` : d.siteCount > 1 ? ` across ${n(d.siteCount)} sites` : ''}.</p>` : ''}`;
   },
@@ -318,6 +318,23 @@ export function sourcesLine(r: Pick<WrappedReport, 'sources'>): string {
 const segments = (line: string) => line.split(DOT).map((x, i) => `<span class="seg">${i ? '· ' : ''}${esc(x)}</span>`).join(' ');
 
 const SCOPE_LABEL: Record<string, string> = { personal: 'Personal', work: 'Work' };
+
+/**
+ * Scales a card's body down when its content is taller than the space above the footer, so a full card (a long
+ * coverage line, a streak across five months) never runs into the footer. Call it once the card is in the
+ * document and fonts are loaded. The body is laid out wider by the same factor, so it still fills the width.
+ */
+export function fitCard(el: HTMLElement): void {
+  const body = el.querySelector<HTMLElement>('.body');
+  if (!body) return;
+  body.classList.remove('squeezed');
+  body.style.removeProperty('--squeeze');
+  const have = body.clientHeight, need = body.scrollHeight;
+  if (!have || need <= have + 1) return;
+  // Aim a little short of the footer, so the last line does not sit on its rule.
+  body.style.setProperty('--squeeze', Math.max(0.7, (have - 24) / need).toFixed(4));
+  body.classList.add('squeezed');
+}
 
 /** One 1080x1920 card. pos drives the story progress bar and the NN / NT counter. scope labels the year card of a split report. */
 export function renderCard(card: Card, names: NameMap, year: number, sources?: string, pos?: CardPos, icons: ProjectIcons = {}, scope?: string): HTMLElement {

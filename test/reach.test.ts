@@ -18,17 +18,17 @@ it('reads Store installs by month and market across pages, and keeps the secret 
     if (url.includes('oauth2/token')) return json({ access_token: 'tok-123' });
     if (url.includes('/applications?')) return json({ value: [{ id: 'APP1', primaryName: 'Snappy' }, { id: 'APP2', primaryName: 'Quiet' }] });
     if (url.includes('APP1') && !url.includes('page2')) return json({ Value: [
-      { applicationId: 'APP1', market: 'US', date: '2026-03-01', acquisitionQuantity: 10 },
-      { applicationId: 'APP1', market: 'GB', date: '2026-03-01', acquisitionQuantity: 2 },
-      { applicationId: 'APP1', market: 'US', date: '2025-12-01', acquisitionQuantity: 99 }], '@nextLink': 'analytics/appacquisitions?applicationId=APP1&page2=1' });
-    if (url.includes('page2')) return json({ Value: [{ applicationId: 'APP1', market: 'US', date: '2026-04-01', acquisitionQuantity: 5 }] });
+      { applicationId: 'APP1', market: 'US', date: '2026-03-01', successfulInstallCount: 10 },
+      { applicationId: 'APP1', market: 'GB', date: '2026-03-01', successfulInstallCount: 2 },
+      { applicationId: 'APP1', market: 'US', date: '2025-12-01', successfulInstallCount: 99 }], '@nextLink': 'analytics/installs?applicationId=APP1&page2=1' });
+    if (url.includes('page2')) return json({ Value: [{ applicationId: 'APP1', market: 'US', date: '2026-04-01', successfulInstallCount: 5 }] });
     return json({ Value: [] });
   }) as typeof fetch;
   const r = await fetchStore(2026, '2026-12-07', { fetch: f, env: ENV });
   expect(r.source).toEqual({ name: 'store', status: 'read' });
   expect(r.data!.apps[0]).toEqual({ id: 'APP1', name: 'Snappy', installs: 17, byMonth: { '2026-03': 12, '2026-04': 5 } });
   expect(r.data!.markets).toEqual({ US: 15, GB: 2 });
-  expect(calls.some((c) => c.startsWith('https://manage.devcenter.microsoft.com/v1.0/my/analytics/appacquisitions?applicationId=APP1&page2'))).toBe(true);
+  expect(calls.some((c) => c.startsWith('https://manage.devcenter.microsoft.com/v1.0/my/analytics/installs?applicationId=APP1&page2'))).toBe(true);
   expect(JSON.stringify(r)).not.toMatch(/super-secret|tok-123/);
 });
 

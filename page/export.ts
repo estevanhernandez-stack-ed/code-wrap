@@ -1,7 +1,7 @@
 import { toBlob } from 'html-to-image';
 import { zipSync } from 'fflate';
 import type { Card, WrappedReport } from '../src/crunch/types.js';
-import { renderCard, sourcesLine, type CardPos, type NameMap, type ProjectIcons } from './cards.js';
+import { renderCard, fitCard, sourcesLine, type CardPos, type NameMap, type ProjectIcons } from './cards.js';
 import type { ReviewResult } from './review.js';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -20,6 +20,7 @@ export async function cardPng(card: Card, names: NameMap, r: Pick<WrappedReport,
     (window as unknown as { __lastExportTheme?: string | null }).__lastExportTheme = el.closest('[data-theme]')?.getAttribute('data-theme') ?? null;
   try {
     await document.fonts.ready;
+    fitCard(el);
     const b = await toBlob(el, { width: 1080, height: 1920, pixelRatio: 1, cacheBust: true });
     if (!b) throw new Error('card render failed');
     return b;
