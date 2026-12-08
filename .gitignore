@@ -4,7 +4,16 @@ dist/
 events-*.json
 wrapped-*.json
 .coding-wrapped/
+.code-wrap/
+names*.json
+work-names*.json
+reach-*.json
+*.bundle
+.env
+.env.*
 !test/fixtures/report/events-2026.json
 # Playwright output
 test-results/
 playwright-report/
+# Session notes stay local
+docs/session-wraps/
