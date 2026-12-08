@@ -47,6 +47,7 @@ Your git email defaults to `git config --global user.email`. Set `emails` in con
 - Every reader is read-only on its source files.
 - A malformed line is skipped and counted, never fatal.
 - One exception: the narrated video, below. It is off unless you set an ElevenLabs key.
+- The `reach` command, below, is the other network call. It only runs when you ask for it, and it only reads your own Store and Search Console numbers.
 
 ## Config
 
@@ -134,6 +135,30 @@ coding-wrapped open wrapped-2026.json
 or do it in one go: `coding-wrapped run --with events-desktop-2026.json` collects here, merges the files you name (a folder works too, `--with` is repeatable) and opens the report. `run` keeps its files in `~/.coding-wrapped/<year>/`.
 
 Two things to know. A hostname change gives the Sanduhr vault new ids on that machine, so a renamed machine counts its vault days again; keep the label stable. And Sanduhr vault backfill days carry no cache-write counts, so tokens for days that only the vault remembers run lower than for days the agents logged.
+
+## Reach: Store installs and search traffic
+
+`coding-wrapped reach` fetches what the year's work did out in the world, and writes `reach-<year>.json`. `crunch --reach <file>` (or `run --reach <file>`) adds an "Out in the world" card before the archetype.
+
+```
+coding-wrapped reach --out reach-2026.json
+coding-wrapped crunch events-all-2026.json --reach reach-2026.json
+```
+
+- **Microsoft Store**: installs for every app on the Partner Center account, by month and by country. This is the installs report, the number the Partner Center dashboard shows, not acquisitions (which count each account once and read about half). Set `STORE_TENANT_ID`, `STORE_CLIENT_ID` and `STORE_CLIENT_SECRET` for an Azure AD application linked to the account.
+- **Google Search Console**: clicks and impressions for every verified property, by month. A domain property covers its URL-prefix and subdomain properties, so those are skipped rather than counted twice. `--site <property>` (repeatable) reads only the ones you name. Sign in once:
+
+```
+gcloud auth application-default login --scopes=https://www.googleapis.com/auth/webmasters.readonly,https://www.googleapis.com/auth/cloud-platform
+gcloud services enable searchconsole.googleapis.com --project <your-project>
+gcloud auth application-default set-quota-project <your-project>
+```
+
+Without the quota project, Search Console answers 403 to a personal login.
+
+A missing credential is reported as not found and the rest still runs. Tokens are held in memory and never written. The file holds counts, app names and site names only.
+
+A reach file is not per machine: run it on the one machine that holds the credentials, and keep it there. It is never merged and never goes in a shared folder. App and site names are listed in the export review and can be hidden like project names, the narration carries counts only, and a work report gets no reach card.
 
 ## Why your year might look short
 
