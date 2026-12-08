@@ -28,7 +28,7 @@ export interface Metrics {
 }
 
 export type CardId = 'year' | 'ships' | 'clock' | 'busiest' | 'streak' | 'agents' | 'models' | 'tokens'
-  | 'memory' | 'projects' | 'takeover' | 'decisions' | 'archetype' | 'share';
+  | 'memory' | 'projects' | 'takeover' | 'decisions' | 'reach' | 'archetype' | 'share';
 
 export interface Card { id: CardId; act: 'opening' | 'when' | 'how' | 'what' | 'close'; data: Record<string, unknown>;
   coverage?: string; narration: string }

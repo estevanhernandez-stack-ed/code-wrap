@@ -236,6 +236,23 @@ const BODY: Record<Card['id'], Body> = {
       ${picks.length ? `<ol class="picks">${picks.map((p, i) => `<li><span class="rank">${two(i + 1)}</span><q>${esc(p.title)}</q></li>`).join('')}</ol>` : ''}`;
   },
 
+  reach: (d, names) => {
+    const apps = (d.apps ?? []) as { name: string; installs: number }[];
+    const markets = (d.topMarkets ?? []) as { market: string; installs: number }[];
+    const sites = (d.sites ?? []) as { name: string; clicks: number }[];
+    let country = (c: string) => c;
+    try { const dn = new Intl.DisplayNames(['en'], { type: 'region' }); country = (c) => dn.of(c) ?? c; } catch { /* codes stay */ }
+    const heroN = d.installs > 0 ? d.installs : d.clicks > 0 ? d.clicks : d.impressions;
+    const unit = d.installs > 0 ? (d.installs === 1 ? 'Store install' : 'Store installs') : d.clicks > 0 ? 'clicks from search' : 'search impressions';
+    const max = Math.max(1, ...apps.map((a) => a.installs));
+    return `${title('Out in the world.')}
+      <div class="hero-block"><b class="hero" style="--fs:${fit(big(heroN), 300)}px">${big(heroN)}</b><div class="unit">${unit}</div></div>
+      ${d.installs > 0 && d.countries > 1 ? `<p class="lede">Across <b>${n(d.countries)}</b> countries${markets.length ? `, led by ${markets.map((m) => esc(country(m.market))).join(', ')}` : ''}.</p>` : ''}
+      ${apps.length > 1 ? `<ol class="top">${apps.map((a, i) => `<li style="--w:${(a.installs / max).toFixed(4)}">
+        <span class="rank">${two(i + 1)}</span><span class="pname">${esc(names(a.name))}</span><b>${n(a.installs)}</b></li>`).join('')}</ol>` : ''}
+      ${d.installs > 0 && (d.clicks > 0 || d.impressions > 0) ? `<p class="fine">Search: <b>${big(d.clicks)}</b> clicks from <b>${big(d.impressions)}</b> impressions${sites.length === 1 ? ` on ${esc(names(sites[0].name))}` : d.siteCount > 1 ? ` across ${n(d.siteCount)} sites` : ''}.</p>` : ''}`;
+  },
+
   archetype: (d) => {
     const hourly = (d.hourly as number[] | undefined) ?? Array(24).fill(0);
     const peak = hourly.indexOf(Math.max(...hourly));

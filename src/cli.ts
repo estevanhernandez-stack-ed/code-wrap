@@ -20,6 +20,7 @@ import { mergeEvents, loadEventsFiles } from './merge.js';
 import { serve } from './serve.js';
 import { videoHandler } from './video-ffmpeg.js';
 import { ARCHETYPES } from './crunch/archetypes.js';
+import { collectReach, readReach, reachCard } from './reach/index.js';
 
 export type Print = (s: string) => void;
 
@@ -32,6 +33,7 @@ Commands:
   crunch <files|dirs...>  write wrapped-<year>.json from events files (or folders)
   open <file>       serve and open the page for an existing report
   sources           list the sources found and their tags
+  reach             write reach-<year>.json: Store installs and Search Console traffic (this machine's credentials)
 
 Options:
   --year <n>        year to report (default: this year)
@@ -51,6 +53,8 @@ Options:
   --port <n>        open/run: port for the local server (default: any free port)
   --no-browser      open/run: print the address, do not open a browser
   --decisions <f>   626 dashboard decisions export (JSON)
+  --reach <file>    crunch, run: add the reach card from a reach file
+  --site <url>      reach: Search Console property to read (repeatable; default every verified one)
   --help`;
 
 export type CliValues = ReturnType<typeof parseArgs>['values'];
@@ -105,6 +109,7 @@ commands.merge = async (rest, v, print) => {
   return 0;
 };
 export interface CrunchOpts { out?: string; tz?: string; namesPaths?: string[] | null; decisionsPath?: string; cfg?: Config;
+  reachPath?: string;             // a reach file; its card goes before the archetype
   iconsPath?: string | null;      // local icons map; unset or null = no icons
   scope?: Scope;                  // default 'all'; personal and work need a tenant wall in every input
   workNamesPaths?: string[] | null;   // work names maps, read for --scope work only; unset = this machine's work-names.json
@@ -195,6 +200,14 @@ function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: stri
   const metrics = computeMetrics(clean, tz);
   o.onMetrics?.(metrics);
   const r = buildReport(metrics, { scope, revealWork });
+  if (o.reachPath) {
+    const rc = reachCard(readReach(o.reachPath), f.year, scope);
+    if (rc) {
+      const at = r.cards.findIndex((c) => c.id === 'archetype' || c.id === 'share');
+      r.cards.splice(at < 0 ? r.cards.length : at, 0, rc.card);
+      r.names = [...new Set([...r.names, ...rc.names])];
+    }
+  }
   r.standIns = r.names.filter((n) => standInNames.has(n));
   r.projectIcons = embedIcons(r, unmasked, workIds, o.iconsPath);
   if (o.decisionsPath && scope !== 'work') r.decisionTitles = readDecisionTitles(o.decisionsPath, f.year, tz, o.cfg ?? loadConfig());
@@ -216,6 +229,7 @@ commands.crunch = async (rest, v, print) => {
   try { done = crunchCore(rest, { scope, workNamesPaths: [workNamesPath(), ...list(v['work-names'])], out: typeof v.out === 'string' ? v.out : undefined,
     tz: typeof v.tz === 'string' ? v.tz : undefined, namesPaths: [namesPath(), ...names],
     decisionsPath: typeof v.decisions === 'string' ? v.decisions : undefined, cfg: configFor(v),
+    reachPath: typeof v.reach === 'string' ? v.reach : undefined,
     iconsPath: v['no-icons'] === true ? null : iconsPath(),
     // Hidden flag, not in --help: every archetype's score for this year, to tune thresholds against a real year.
     onMetrics: v['debug-archetypes'] === true ? (m) => { for (const [name, score] of ARCHETYPES.map((a) => [a.name, a.score(m)] as const)) print(`${name.padEnd(24)} ${score.toFixed(3)}`); } : undefined }); }
@@ -267,6 +281,24 @@ async function openReport(reportPath: string, v: CliValues, print: Print): Promi
   await new Promise(() => {});   // serve until interrupted
   return 0;
 }
+commands.reach = async (_rest, v, print) => {
+  const year = v.year ? Number(v.year) : new Date().getFullYear();
+  if (!Number.isInteger(year)) { print('--year must be a year, like 2026'); return 2; }
+  const today = new Date().toISOString().slice(0, 10);
+  const through = today < `${year}-12-31` ? today : `${year}-12-31`;
+  const r = await collectReach(year, through, { sites: list(v.site) });
+  const out = typeof v.out === 'string' ? v.out : `reach-${year}.json`;
+  writeFileSync(out, JSON.stringify(r, null, 2));
+  for (const s of r.sources) print(`  ${s.name}: ${s.status}${s.error ? ` (${s.error})` : ''}`);
+  if (r.sources.find((s) => s.name === 'store')?.status === 'not-found') print('  Store: set STORE_TENANT_ID, STORE_CLIENT_ID and STORE_CLIENT_SECRET (the Partner Center Azure AD app).');
+  if (r.sources.find((s) => s.name === 'search-console')?.status === 'not-found')
+    print('  Search Console: run gcloud auth application-default login --scopes=https://www.googleapis.com/auth/webmasters.readonly,https://www.googleapis.com/auth/cloud-platform');
+  const installs = (r.store?.apps ?? []).reduce((a, x) => a + x.installs, 0);
+  const clicks = (r.search?.sites ?? []).reduce((a, x) => a + x.clicks, 0);
+  print(`Wrote ${out}: ${installs} Store installs, ${clicks} search clicks. Keep it on this machine.`);
+  return 0;
+};
+
 commands.open = async (rest, v, print) => {
   if (!rest[0]) { print('open needs a report file'); return 2; }
   if (!existsSync(rest[0])) { print(`No report at ${rest[0]}. Run crunch first, or pass the path to a wrapped-<year>.json.`); return 2; }
@@ -288,7 +320,7 @@ commands.run = async (_rest, v, print) => {
     report = crunchFile([ev, ...list(v.with)], { out: join(dir, reportName(o.year, scope)), scope,
       tz: typeof v.tz === 'string' ? v.tz : o.tz, namesPaths: [namesPath(), ...list(v.names)],
       workNamesPaths: [workNamesPath(), ...list(v['work-names'])],
-      decisionsPath: o.decisionsFile, cfg: o.cfg, iconsPath: o.iconsPath });
+      decisionsPath: o.decisionsFile, cfg: o.cfg, iconsPath: o.iconsPath, reachPath: typeof v.reach === 'string' ? v.reach : undefined });
   } catch (e) { if (e instanceof WallError) { print(e.message); return 2; } throw e; }
   earlyYearHint(v, o.year, print);
   return openReport(report, v, print);
@@ -303,6 +335,7 @@ export async function main(argv: string[], print: Print = console.log): Promise<
       decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'keep-work-names': { type: 'boolean' }, scope: { type: 'string' }, 'work-names': { type: 'string', multiple: true }, 'work-surface': { type: 'boolean' }, 'no-icons': { type: 'boolean' }, 'debug-archetypes': { type: 'boolean' }, help: { type: 'boolean' },
       names: { type: 'string', multiple: true }, tz: { type: 'string' },
       port: { type: 'string' }, 'no-browser': { type: 'boolean' }, with: { type: 'string', multiple: true },
+      reach: { type: 'string' }, site: { type: 'string', multiple: true },
     },
   });
   if (values.help) { print(USAGE); return 0; }
