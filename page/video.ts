@@ -3,7 +3,7 @@ import type { WrappedReport } from '../src/crunch/types.js';
 import type { NameMap, ProjectIcons } from './cards.js';
 import { cardPng } from './export.js';
 
-const W = 1080, H = 1920, FPS = 30, PER = 2.0, ENTER = 0.3;
+const W = 1080, H = 1920, FPS = 30, PER = 3.0, ENTER = 0.3;   // PER: seconds a card holds (3.0 since 2026-12-08; 2.0 read too fast)
 const ease = (x: number) => 1 - (1 - x) ** 3;
 
 export type VideoPath = 'webcodecs' | 'recorder';

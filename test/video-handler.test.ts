@@ -62,7 +62,7 @@ it('returns 400 for a card id the report does not have, and for too many entries
   expect(leftovers()).toEqual([]);
 });
 
-it.skipIf(!hasFfmpeg)('renders a silent mp4, 2 s per card, and removes its work dir', async () => {
+it.skipIf(!hasFfmpeg)('renders a silent mp4, 3 s per card, and removes its work dir', async () => {
   const before = leftovers();
   const png = card(d);
   env = {};
@@ -71,7 +71,7 @@ it.skipIf(!hasFfmpeg)('renders a silent mp4, 2 s per card, and removes its work 
   expect(r.headers['content-type']).toBe('video/mp4');
   const f = join(d, 'out.mp4');
   writeFileSync(f, r.body);
-  expect(Math.abs(Number(probe(f).format.duration) - 4)).toBeLessThan(0.3);
+  expect(Math.abs(Number(probe(f).format.duration) - 6)).toBeLessThan(0.3);
   expect(leftovers()).toEqual(before);
 });
 

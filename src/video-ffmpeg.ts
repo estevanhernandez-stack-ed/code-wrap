@@ -55,7 +55,7 @@ export async function renderVideo(o: RenderOpts): Promise<string> {
     writeFileSync(img, png);
     const line = o.narration[i];
     const audio = o.voice && line ? await voiceFor(line, { voice: o.voice, fetchFn, voiceDir }) : undefined;
-    const dur = Math.max(2.0, audio ? (await seconds(audio)) + 0.35 : 0);
+    const dur = Math.max(3.0, audio ? (await seconds(audio)) + 0.35 : 0);   // 3 s floor, same hold as the browser video
     const seg = join(o.workDir, `seg-${i}.mp4`);
     const filter = `[0:v]scale=1080:1920,boxblur=30:5,eq=brightness=-0.25[bg];[0:v]scale=-2:1766[fg];`
       + `[bg][fg]overlay=x=(W-w)/2:y='(H-h)/2+(H*0.08)*max(0,1-t/0.3)',format=yuv420p[v]`;

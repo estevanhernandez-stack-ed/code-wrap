@@ -19,29 +19,29 @@ afterEach(() => { vi.unstubAllEnvs(); });
 const cacheFile = (text: string) => join(home, '.coding-wrapped', 'voice', createHash('sha256').update(VOICE + text).digest('hex') + '.mp3');
 const noNetwork = vi.fn(async () => { throw new Error('network is off in tests'); });
 
-it.skipIf(!hasFfmpeg)('renders a silent vertical mp4 at 2 s per card', async () => {
+it.skipIf(!hasFfmpeg)('renders a silent vertical mp4 at 3 s per card', async () => {
   const d = mkdtempSync(join(tmpdir(), 'cw-ff-'));
   const png = card(d);
   const out = await renderVideo({ pngs: [png, png, png], narration: ['a', 'b', 'c'], workDir: d, fetchFn: noNetwork });
   const j = probe(out);
   expect(j.streams.find((s) => s.codec_type === 'video')).toMatchObject({ width: 1080, height: 1920 });
   expect(j.streams.some((s) => s.codec_type === 'audio')).toBe(true);
-  expect(Math.abs(Number(j.format.duration) - 6)).toBeLessThan(0.3);
+  expect(Math.abs(Number(j.format.duration) - 9)).toBeLessThan(0.3);
   expect(noNetwork).not.toHaveBeenCalled();
 });
 
-it.skipIf(!hasFfmpeg)('a cached narration file sets the segment to max(2.0, audio + 0.35) and needs no network', async () => {
+it.skipIf(!hasFfmpeg)('a cached narration file sets the segment to max(3.0, audio + 0.35) and needs no network', async () => {
   const d = mkdtempSync(join(tmpdir(), 'cw-ff-'));
   mkdirSync(join(home, '.coding-wrapped', 'voice'), { recursive: true });
   writeFileSync(cacheFile('A long line.'), silentMp3(d, 3));      // 3.35 s
-  writeFileSync(cacheFile('Short.'), silentMp3(d, 1, 'b.mp3'));   // floors at 2.0 s
+  writeFileSync(cacheFile('Short.'), silentMp3(d, 1, 'b.mp3'));   // floors at 3.0 s
   const png = card(d);
   const fetchFn = vi.fn(noNetwork);
   const out = await renderVideo({ pngs: [png, png, png], narration: ['A long line.', 'Short.', ''], workDir: d,
     voice: { key: KEY, voiceId: VOICE }, fetchFn });
   expect(fetchFn).not.toHaveBeenCalled();
   const dur = Number(probe(out).format.duration);
-  expect(Math.abs(dur - (3.35 + 2 + 2))).toBeLessThan(0.3);
+  expect(Math.abs(dur - (3.35 + 3 + 3))).toBeLessThan(0.3);
 });
 
 it.skipIf(!hasFfmpeg)('a cache miss calls ElevenLabs once with the key header and writes the cache', async () => {
@@ -57,7 +57,7 @@ it.skipIf(!hasFfmpeg)('a cache miss calls ElevenLabs once with the key header an
   expect((init?.headers as Record<string, string>)['xi-api-key']).toBe(KEY);
   expect(JSON.parse(String(init?.body))).toEqual({ text: 'Hello there.', model_id: 'eleven_multilingual_v2' });
   expect(existsSync(cacheFile('Hello there.'))).toBe(true);
-  expect(Math.abs(Number(probe(out).format.duration) - 2.85)).toBeLessThan(0.3);
+  expect(Math.abs(Number(probe(out).format.duration) - 3)).toBeLessThan(0.3);
   await renderVideo({ pngs: [png], narration: ['Hello there.'], workDir: join(d, 'again'), voice: { key: KEY, voiceId: VOICE }, fetchFn });
   expect(fetchFn).toHaveBeenCalledTimes(1);   // second render is cache-first
 });

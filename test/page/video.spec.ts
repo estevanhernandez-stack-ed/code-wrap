@@ -32,7 +32,7 @@ test('records a vertical video of every card', async ({ page }) => {
   const info = await record(page);
   expect(info.w).toBe(1080);
   expect(info.h).toBe(1920);
-  expect(Math.abs(info.d - info.cards * 2)).toBeLessThan(1);
+  expect(Math.abs(info.d - info.cards * 3)).toBeLessThan(1);
 });
 
 for (const theme of ['dark', 'light'] as const) {
@@ -94,8 +94,8 @@ test('Export video downloads a file of the right length and frees the button', a
   await expect(page.locator('#status')).toHaveText('');
   const dur = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).toString().trim());
   const cards = await page.evaluate(() => (window as any).__report.cards.length);
-  expect(Math.abs(dur - cards * 2)).toBeLessThan(1);
-  for (const t of [0.15, 1.0, 2.15, dur - 0.5])
+  expect(Math.abs(dur - cards * 3)).toBeLessThan(1);
+  for (const t of [0.15, 1.0, 3.15, dur - 0.5])
     execFileSync('ffmpeg', ['-y', '-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', `${OUT}/frame-${t.toFixed(2)}.png`]);
   const first = readFileSync(`${OUT}/frame-0.15.png`);
   expect(first.length).toBeGreaterThan(1000);
@@ -112,7 +112,7 @@ test('without WebCodecs the recorder path makes a webm of the same size and leng
   expect(info.ext).toBe('webm');
   expect(info.w).toBe(1080);
   expect(info.h).toBe(1920);
-  expect(Math.abs(info.d - info.cards * 2)).toBeLessThan(1);
+  expect(Math.abs(info.d - info.cards * 3)).toBeLessThan(1);
 });
 
 const ICON_B = `data:image/png;base64,${tinyPng(64, [250, 120, 20]).toString('base64')}`;
