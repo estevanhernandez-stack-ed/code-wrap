@@ -133,7 +133,7 @@ function scopedSources(events: Event[]): SourceStatus[] {
     else if (e.kind === 'commit' || e.kind === 'pr' || e.kind === 'tag') add('git', e.at);
     else if (e.kind === 'decision') add('decisions', e.at);
   }
-  return ['claude:scope', 'codex', 'antigravity', 'git', 'decisions'].flatMap((n) => rows.get(n) ?? []);
+  return ['claude:scope', 'codex', 'antigravity', 'gemini', 'git', 'decisions'].flatMap((n) => rows.get(n) ?? []);
 }
 
 /** Data URLs for the projects a card names by real name. A project that is work anywhere, or still masked, gets none. */

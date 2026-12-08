@@ -139,7 +139,7 @@ it('collect with the decisions reader leaks no raw project name into the file or
   const d = mk();
   const dec = write([{ createdAt: '2026-04-01T10:00:00Z', decision: 'x', projectName: 'raw-secret-name' }], d);
   const namesPath = join(d, 'home', 'names.json');
-  const f = await collect({ year: 2026, tz: 'UTC', cfg: cfg(), namesPath, homes: { claude: [], codex: [], antigravity: null },
+  const f = await collect({ year: 2026, tz: 'UTC', cfg: cfg(), namesPath, homes: { claude: [], codex: [], antigravity: null, gemini: null },
     extraReaders: [({ year, tz, statuses }) => readDecisions(dec, year, tz, cfg(), statuses)] });
   expect(f.events).toHaveLength(1);
   expect(JSON.stringify(f)).not.toContain('raw-secret-name');

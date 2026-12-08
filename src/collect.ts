@@ -6,6 +6,8 @@ import { ProjectResolver } from './project.js';
 import { readClaude, claudeDirs, type ClaudeDir } from './readers/claude.js';
 import { readCodex, codexHomes } from './readers/codex.js';
 import { readAntigravity, antigravityHome } from './readers/antigravity.js';
+import { readClaudeHistory } from './readers/claude-history.js';
+import { readGeminiCli, geminiTmp } from './readers/gemini-cli.js';
 import { readSanduhr, sanduhrVault, type VaultHome } from './readers/sanduhr.js';
 import { readDecisions } from './readers/decisions.js';
 import { readGit, discoverRepos, defaultEmails } from './readers/git.js';
@@ -24,7 +26,7 @@ export interface CollectOptions {
   workNamesPath?: string | null;  // where the local id -> real work name map goes; unset or null = do not write
   namesPath?: string | null;      // where the local id -> real name map goes; unset or null = do not write
   iconsPath?: string | null;      // where the local id -> icon file path map goes; unset or null = do not write
-  homes?: { claude?: ClaudeDir[]; codex?: string[]; antigravity?: string | null };
+  homes?: { claude?: ClaudeDir[]; codex?: string[]; antigravity?: string | null; gemini?: string | null };
   extraReaders?: ((ctx: { year: number; tz: string; projects: ProjectResolver; statuses: SourceStatus[] }) => AsyncGenerator<Event>)[];
 }
 
@@ -46,9 +48,13 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   const agy = o.homes?.antigravity === null ? undefined : o.homes?.antigravity ?? antigravityHome();
   // A Gemini home may be keyed by the antigravity folder or by the .gemini folder around it.
   const agyTag = agy ? homeTagFor(cfg, agy, dirname(agy)) : undefined;
+  // Gemini CLI's tmp folder sits in the .gemini home: either may carry the tag.
+  const gem = o.homes?.gemini === null ? undefined : o.homes?.gemini ?? geminiTmp();
+  const gemTag = gem ? homeTagFor(cfg, gem, dirname(gem)) : undefined;
   const discovered = [...claude.map((d) => ({ path: d.path, tagged: homeTagFor(cfg, d.path) !== undefined })),
     ...codex.map((p) => ({ path: p, tagged: homeTagFor(cfg, p) !== undefined })),
-    ...(agy ? [{ path: agy, tagged: agyTag !== undefined }] : [])];
+    ...(agy ? [{ path: agy, tagged: agyTag !== undefined }] : []),
+    ...(gem ? [{ path: dirname(gem), tagged: gemTag !== undefined }] : [])];
   const untaggedHomes = discovered.filter((h) => !h.tagged).map((h) => basename(h.path));
   const wall = discovered.length > 0 && untaggedHomes.length === 0;
   await drain(readClaude(claude, o.year, o.tz, projects, statuses));
@@ -57,6 +63,17 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   for (const r of discoverRepos([...cfg.roots, ...(o.extraRoots ?? [])])) projects.addRoot(r);
   const emails = cfg.emails.length ? cfg.emails : defaultEmails();
   await drain(readGit(projects.repoRoots(), emails, o.year, o.tz, projects, statuses));
+  // Prompt history fills only where transcripts are silent: before each home's earliest transcript, in sessions
+  // no transcript was read for.
+  const cover = { sessions: new Set<string>(), from: new Map<string, string>() };
+  for (const e of events) if (e.kind === 'turn' && e.agent === 'claude') cover.sessions.add(e.session);
+  for (const d of claude) {
+    const earliest = statuses.find((s) => s.name === `claude:${d.label}`)?.earliest;
+    if (earliest) cover.from.set(d.path, earliest);
+  }
+  await drain(readClaudeHistory(claude, o.year, o.tz, projects, statuses, cover));
+  // After git discovery, so a chat folder named by the hash of its project path can be matched to a repo root.
+  await drain(readGeminiCli(gem, o.year, o.tz, projects, statuses, gemTag, projects.repoRoots()));
   // Vault roots are attributed to the homes found here plus every home named in config `homes`, so an excluded home
   // that was not found as an agent home still walls its root. The paths are compared locally and never written.
   const vaultHomes: VaultHome[] = [...claude.map((d): VaultHome => ({ agent: 'claude', path: d.path, tag: d.tag })),

@@ -225,7 +225,7 @@ describe('vault roots attributed to agent homes', () => {
     root(vault, '.claude-play', {}, { 'rollups-2026-03.json': { schema_version: 1, days: { '2026-03-06': day({}) } } });
     const base = { roots: [], configDirs: [], emails: ['me@example.com'], tags: { folders: {}, repos: {} } };
     const go = (homesCfg: Record<string, 'personal' | 'excluded'>) => collect({ year: 2026, tz: 'UTC', cfg: { ...base, homes: homesCfg },
-      homes: { claude: [], codex: [], antigravity: null } });
+      homes: { claude: [], codex: [], antigravity: null, gemini: null } });
     const cut = await go({ [work]: 'excluded', [join(profile, '.claude-play')]: 'personal' });
     expect(cut.events.filter((e) => e.kind === 'usage-day').map((e) => (e as any).day)).toEqual(['2026-03-06']);
     const all = await go({ [work]: 'personal' });

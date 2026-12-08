@@ -36,7 +36,7 @@ function claudeHome(name: string, cwd: string, session: string): string {
   ].join('\n') + '\n');
   return dir;
 }
-const homesOf = (dirs: string[]) => ({ claude: dirs.map((path, i) => ({ path, tag: undefined, label: `h${i}` })), codex: [], antigravity: null });
+const homesOf = (dirs: string[]) => ({ claude: dirs.map((path, i) => ({ path, tag: undefined, label: `h${i}` })), codex: [], antigravity: null, gemini: null });
 
 it('config homes: valid tags kept, an invalid value dropped, a non-object ignored', () => {
   const ok = loadConfig(cfgFile({ homes: { '/a/work': 'work', '/a/me': 'personal', '/a/x': 'excluded', '/a/bad': 'boss', '/a/n': 3 } }));
@@ -98,7 +98,7 @@ it('discovered homes come from the real readers: CLAUDE_CONFIG_DIR and CODEX_HOM
   const cl = claudeHome('claude-work', join(home, 'x'), 's1');
   const cx = join(home, 'codex-me'); mkdirSync(join(cx, 'sessions'), { recursive: true });
   vi.stubEnv('CLAUDE_CONFIG_DIR', cl); vi.stubEnv('CODEX_HOME', cx);
-  const run = (homes: Config['homes']) => collect({ year: 2026, tz: 'UTC', homes: { antigravity: null }, extraReaders: [], cfg: base({ homes }) });
+  const run = (homes: Config['homes']) => collect({ year: 2026, tz: 'UTC', homes: { antigravity: null, gemini: null }, extraReaders: [], cfg: base({ homes }) });
   expect((await run({ [cl]: 'work', [cx]: 'personal' })).wall).toBe(true);
   expect((await run({ [cl]: 'work' })).wall).toBe(false);    // the Codex home is untagged
 });
@@ -112,7 +112,7 @@ it('a work home tags a Codex session project work', async () => {
     l({ type: 'session_meta', payload: { id: 'abc', cwd: repo } }),
     l({ type: 'event_msg', timestamp: '2026-03-02T10:00:00.000Z', payload: { type: 'user_message' } }),
   ].join('\n') + '\n');
-  const f = await collect({ year: 2026, tz: 'UTC', homes: { claude: [], codex: [cx], antigravity: null }, extraReaders: [],
+  const f = await collect({ year: 2026, tz: 'UTC', homes: { claude: [], codex: [cx], antigravity: null, gemini: null }, extraReaders: [],
     cfg: base({ homes: { [cx]: 'work' } }) });
   const turn = f.events.find((e) => e.kind === 'turn');
   expect(turn && 'project' in turn && turn.project.tag).toBe('work');
@@ -174,7 +174,7 @@ it('an excluded Codex home is not read, adds nothing to excluded, and reports ex
     l({ type: 'session_meta', payload: { id: 'abc', cwd: repo } }),
     l({ type: 'event_msg', timestamp: '2026-03-02T10:00:00.000Z', payload: { type: 'user_message' } }),
   ].join('\n') + '\n');
-  const f = await collect({ year: 2026, tz: 'UTC', homes: { claude: [], codex: [cx], antigravity: null }, extraReaders: [],
+  const f = await collect({ year: 2026, tz: 'UTC', homes: { claude: [], codex: [cx], antigravity: null, gemini: null }, extraReaders: [],
     cfg: base({ homes: { [cx]: 'excluded' } }) });
   expect(f.events.filter((e) => e.kind === 'turn')).toHaveLength(0);
   expect(f.excluded).toEqual([]);

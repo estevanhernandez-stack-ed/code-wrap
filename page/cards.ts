@@ -5,7 +5,7 @@ import type { Card, WrappedReport } from '../src/crunch/types.js';
 export type NameMap = (name: string) => string;
 export interface CardPos { index: number; total: number }
 
-const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini CLI' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
 
@@ -267,7 +267,7 @@ const BODY: Record<Card['id'], Body> = {
 const DOT = ' · ';
 
 // Friendly names for reader ids; a Claude Code source is "claude:<dir label>", one per config folder.
-const SOURCE: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini',
+const SOURCE: Record<string, string> = { claude: 'Claude Code', 'claude-history': 'Claude Code prompt history', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini CLI',
   git: 'git', sanduhr: 'Sanduhr vault', decisions: 'decision log' };
 const STATUS: Record<string, string> = { 'not-found': 'not found', failed: 'could not be read', excluded: 'excluded' };
 const sourceName = (id: string) => SOURCE[id.split(':')[0]] ?? id;

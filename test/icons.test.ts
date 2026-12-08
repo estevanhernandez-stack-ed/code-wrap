@@ -16,7 +16,7 @@ afterEach(() => { vi.unstubAllEnvs(); });
 const mk = () => mkdtempSync(join(tmpdir(), 'cw-icon-'));
 const cfg = (roots: string[], over: Partial<Config> = {}): Config =>
   ({ roots, configDirs: [], emails: ['me@example.com'], tags: { folders: {}, repos: {} }, ...over });
-const empty = { claude: [], codex: [], antigravity: null };
+const empty = { claude: [], codex: [], antigravity: null, gemini: null };
 const commit1 = { at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': lines(3) } };
 
 // ---- collect ----

@@ -13,7 +13,7 @@ import type { Event } from '../src/types.js';
 
 const cfg = (roots: string[], over: Partial<Config> = {}): Config =>
   ({ roots, configDirs: [], emails: ['me@example.com'], tags: { folders: {}, repos: {} }, ...over });
-const empty = { claude: [], codex: [], antigravity: null };
+const empty = { claude: [], codex: [], antigravity: null, gemini: null };
 const commitOf = (dir: string) => [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': lines(2) + dir }, tag: `${dir}-1.0` }];
 const projectOf = (evs: Event[]) => { const e = evs.find((x) => 'project' in x); if (!e || !('project' in e)) throw new Error('none'); return e.project; };
 

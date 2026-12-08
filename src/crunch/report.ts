@@ -2,7 +2,7 @@ import type { Metrics, NamedProject, WrappedReport, Card, Scope } from './types.
 import { pickArchetype } from './archetypes.js';
 import { WORK_NAME } from '../types.js';
 
-const AGENT_NAME = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' } as const;
+const AGENT_NAME = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini CLI' } as const;
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const fmtDay = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const big = (n: number) => n >= 1e9 ? `${round1(n / 1e9)}B` : n >= 1e6 ? `${round1(n / 1e6)}M` : n >= 1e3 ? `${round1(n / 1e3)}k` : String(n);

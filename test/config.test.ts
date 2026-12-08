@@ -105,7 +105,7 @@ describe('config paths: ~ and relative keys', () => {
     mkdirSync(join(d, 'projects'), { recursive: true });
     const c = loadConfig(writeCfg({ emails: ['me@example.com'], homes: { '~/.claude-work': 'work' } }));
     const f = await collect({ year: 2026, tz: 'UTC', cfg: c, extraReaders: [],
-      homes: { claude: [{ path: d, tag: undefined, label: 'w' }], codex: [], antigravity: null } });
+      homes: { claude: [{ path: d, tag: undefined, label: 'w' }], codex: [], antigravity: null, gemini: null } });
     expect(f.wall).toBe(true);
   });
 

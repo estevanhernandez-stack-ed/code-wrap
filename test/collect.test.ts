@@ -11,18 +11,18 @@ import { crunchFile } from '../src/cli.js';
 
 const cfg = (roots: string[], over: Partial<Config> = {}): Config =>
   ({ roots, configDirs: [], emails: ['me@example.com'], tags: { folders: {}, repos: {} }, ...over });
-const empty = { claude: [], codex: [], antigravity: null };
+const empty = { claude: [], codex: [], antigravity: null, gemini: null };
 
 it('runs every reader and never touches the real home folders', async () => {
   const fx = join(import.meta.dirname, 'fixtures');
   const f = await collect({
     year: 2026, tz: 'UTC',
     cfg: { roots: [], configDirs: [], emails: ['me@example.com'], tags: { folders: {}, repos: {} } },
-    homes: { claude: [{ path: join(fx, 'claude'), tag: 'personal', label: 'main' }], codex: [join(fx, 'codex')], antigravity: null },
+    homes: { claude: [{ path: join(fx, 'claude'), tag: 'personal', label: 'main' }], codex: [join(fx, 'codex')], antigravity: null, gemini: null },
     extraReaders: [],
   });
   expect(f.version).toBe(1);
-  expect(f.sources.map((s) => s.name)).toEqual(['claude:main', 'codex', 'antigravity', 'git']);
+  expect(f.sources.map((s) => s.name)).toEqual(['claude:main', 'codex', 'antigravity', 'git', 'claude-history:main', 'gemini']);
   expect(f.events.some((e) => e.kind === 'turn' && e.agent === 'claude')).toBe(true);
   expect(f.events.some((e) => e.kind === 'turn' && e.agent === 'codex')).toBe(true);
   expect(f.excluded).toEqual([]);
@@ -89,7 +89,7 @@ describe('cwd-less events stay in their own tenant', () => {
     const w = home(t, 'w', 'sess-w'), p = home(t, 'p', 'sess-p');
     const c = cfg([], { homes: { [w]: 'work', [p]: 'personal' } });
     const run = (dirs: { path: string; tag: 'work' | 'personal'; label: string }[], host: string) =>
-      collect({ year: 2026, tz: 'UTC', cfg: c, homes: { claude: dirs, codex: [], antigravity: null }, extraReaders: [], host });
+      collect({ year: 2026, tz: 'UTC', cfg: c, homes: { claude: dirs, codex: [], antigravity: null, gemini: null }, extraReaders: [], host });
     return { t, w: { path: w, tag: 'work' as const, label: 'w' }, p: { path: p, tag: 'personal' as const, label: 'p' }, run };
   };
   const tagOf = (f: EventsFile, session: string) =>

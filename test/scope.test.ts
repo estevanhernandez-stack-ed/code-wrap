@@ -151,7 +151,7 @@ it('an older report without scope is read as all by the page contract (crunch al
 const REAL = 'zephyr-billing';
 const cfg = (over: Partial<Config> = {}): Config =>
   ({ roots: [join(home, 'code')], configDirs: [], emails: ['me@example.com'], tags: { folders: {}, repos: { [REAL]: 'work' } }, ...over });
-const empty = { claude: [], codex: [], antigravity: null };
+const empty = { claude: [], codex: [], antigravity: null, gemini: null };
 const mkWorkRepo = () => makeRepo(join(home, 'code', REAL), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': lines(2) } }]);
 
 it('work names: no opt-in means no work-names.json; the opt-in writes it; the events file never holds the name', async () => {
@@ -246,7 +246,7 @@ it('end to end: collect with the opt-in, then crunch --scope work unmasks and --
     l({ type: 'event_msg', timestamp: '2026-03-02T10:00:00.000Z', payload: { type: 'user_message' } }),
     l({ type: 'event_msg', timestamp: '2026-03-02T10:20:00.000Z', payload: { type: 'user_message' } }),
   ].join('\n') + '\n');
-  const f = await collect({ year: 2026, tz: 'UTC', homes: { claude: [], codex: [cx], antigravity: null }, extraReaders: [],
+  const f = await collect({ year: 2026, tz: 'UTC', homes: { claude: [], codex: [cx], antigravity: null, gemini: null }, extraReaders: [],
     cfg: cfg({ homes: { [cx]: 'work', [join(home, 'nowhere')]: 'personal' } }), workNamesPath: join(home, '.coding-wrapped', 'work-names.json'), keepWorkNames: true });
   expect(f.wall).toBe(true);
   const ev = write('real.json', f);

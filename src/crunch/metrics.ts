@@ -121,7 +121,7 @@ export function computeMetrics(f: EventsFile, tz: string): Metrics {
 
   // Coverage
   const coverage: Metrics['coverage'] = [];
-  for (const agent of ['claude', 'codex', 'antigravity', 'git'] as const) {
+  for (const agent of ['claude', 'codex', 'antigravity', 'gemini', 'git'] as const) {
     const rows = f.sources.filter((s) => (agent === 'claude' ? s.name.startsWith('claude:') : s.name === agent) && s.earliest);
     if (!rows.length) continue;
     const since = rows.map((r) => r.earliest!).sort()[0];

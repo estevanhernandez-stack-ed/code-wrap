@@ -1,4 +1,4 @@
-export type AgentId = 'claude' | 'codex' | 'antigravity';
+export type AgentId = 'claude' | 'codex' | 'antigravity' | 'gemini';
 export type Tag = 'personal' | 'work' | 'excluded';
 
 export const WORK_NAME = 'a work project';
@@ -19,7 +19,7 @@ export type Event =
   | { kind: 'decision'; at: string; project: ProjectRef; title?: string };
 
 export interface SourceStatus {
-  name: string;               // 'claude:<dir label>', 'codex', 'antigravity', 'git', 'sanduhr', 'decisions'
+  name: string;               // 'claude:<dir label>', 'claude-history:<dir label>', 'codex', 'antigravity', 'gemini', 'git', 'sanduhr', 'decisions'
   status: 'read' | 'not-found' | 'failed' | 'excluded';
   events: number;
   badLines: number;
