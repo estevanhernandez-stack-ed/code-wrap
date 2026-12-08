@@ -1,11 +1,11 @@
-# Coding Wrapped
+# Code-Wrap
 
 Your year in code, Wrapped style. It reads the agent logs, git history and usage records already on your machine, crunches them into a report, and plays it as story cards in a local page. You can export the cards as PNGs or as a video.
 
 ## Run it
 
 ```
-npx coding-wrapped
+npx code-wrap
 ```
 
 From a clone:
@@ -19,11 +19,11 @@ With no command it collects, crunches and opens the report in your browser for t
 Common moves:
 
 ```
-coding-wrapped sources          # what it found, what each source holds, how far back it goes
-coding-wrapped collect          # write this machine's events file
-coding-wrapped crunch events-laptop-2026.json
-coding-wrapped open wrapped-2026.json
-coding-wrapped --help
+code-wrap sources          # what it found, what each source holds, how far back it goes
+code-wrap collect          # write this machine's events file
+code-wrap crunch events-laptop-2026.json
+code-wrap open wrapped-2026.json
+code-wrap --help
 ```
 
 ## What it reads
@@ -51,7 +51,7 @@ Your git email defaults to `git config --global user.email`. Set `emails` in con
 
 ## Config
 
-`~/.coding-wrapped/config.json`. Every key is optional.
+`~/.code-wrap/config.json`. Every key is optional.
 
 ```json
 {
@@ -70,7 +70,7 @@ Your git email defaults to `git config --global user.email`. Set `emails` in con
 }
 ```
 
-Paths in `roots`, `configDirs`, `decisionsFile`, `tags.folders` and `homes` may be full paths or start with `~/`, which means your home folder. A relative path is read from the folder that holds `config.json`, not from where you run the command, and `sources` prints a warning naming it. A key in `tags.repos` is a repo name, or a path when it has a slash in it (same rules). `coding-wrapped sources` prints what it found and where to edit.
+Paths in `roots`, `configDirs`, `decisionsFile`, `tags.folders` and `homes` may be full paths or start with `~/`, which means your home folder. A relative path is read from the folder that holds `config.json`, not from where you run the command, and `sources` prints a warning naming it. A key in `tags.repos` is a repo name, or a path when it has a slash in it (same rules). `code-wrap sources` prints what it found and where to edit.
 
 ## Employer work
 
@@ -106,7 +106,7 @@ Split reports write `wrapped-<year>-personal.json` and `wrapped-<year>-work.json
 ## Names are masked
 
 - Personal project names travel in events files as stand-ins ("Project Amber Falcon").
-- Real names stay on the machine that saw them, in `~/.coding-wrapped/names.json`, and come back at crunch on that machine.
+- Real names stay on the machine that saw them, in `~/.code-wrap/names.json`, and come back at crunch on that machine.
 - To show another machine's real names, carry its `names.json` and pass `--names <file>` to `crunch` (repeatable).
 - `collect --keep-names` (or `"maskNames": false`) turns masking off, for personal projects only.
 - Work projects read "a work project" in combined and personal reports, always.
@@ -114,7 +114,7 @@ Split reports write `wrapped-<year>-personal.json` and `wrapped-<year>-work.json
 
 ### Work names, opt-in
 
-`collect --keep-work-names` (or `"keepWorkNames": true`) writes real work names to `~/.coding-wrapped/work-names.json`, on that machine only. They show only in a `--scope work` report, and the export review still hides them by default. Carry the file to another machine with `crunch --work-names <file>`.
+`collect --keep-work-names` (or `"keepWorkNames": true`) writes real work names to `~/.code-wrap/work-names.json`, on that machine only. They show only in a `--scope work` report, and the export review still hides them by default. Carry the file to another machine with `crunch --work-names <file>`.
 
 ## Project icons
 
@@ -122,27 +122,27 @@ For unmasked personal projects only, a card can show the project's own icon, tak
 
 ## Several machines
 
-1. Run `coding-wrapped collect` on each machine. It writes `events-<host>-<year>.json`. Change the label with `--host`.
+1. Run `code-wrap collect` on each machine. It writes `events-<host>-<year>.json`. Change the label with `--host`.
 2. Move the files to one machine yourself. They hold times and masked names, so treat them as private.
 3. Either merge, then crunch and open:
 
 ```
-coding-wrapped merge events-laptop-2026.json events-desktop-2026.json --out events-all-2026.json
-coding-wrapped crunch events-all-2026.json
-coding-wrapped open wrapped-2026.json
+code-wrap merge events-laptop-2026.json events-desktop-2026.json --out events-all-2026.json
+code-wrap crunch events-all-2026.json
+code-wrap open wrapped-2026.json
 ```
 
-or do it in one go: `coding-wrapped run --with events-desktop-2026.json` collects here, merges the files you name (a folder works too, `--with` is repeatable) and opens the report. `run` keeps its files in `~/.coding-wrapped/<year>/`.
+or do it in one go: `code-wrap run --with events-desktop-2026.json` collects here, merges the files you name (a folder works too, `--with` is repeatable) and opens the report. `run` keeps its files in `~/.code-wrap/<year>/`.
 
 Two things to know. A hostname change gives the Sanduhr vault new ids on that machine, so a renamed machine counts its vault days again; keep the label stable. And Sanduhr vault backfill days carry no cache-write counts, so tokens for days that only the vault remembers run lower than for days the agents logged.
 
 ## Reach: Store installs and search traffic
 
-`coding-wrapped reach` fetches what the year's work did out in the world, and writes `reach-<year>.json`. `crunch --reach <file>` (or `run --reach <file>`) adds an "Out in the world" card before the archetype.
+`code-wrap reach` fetches what the year's work did out in the world, and writes `reach-<year>.json`. `crunch --reach <file>` (or `run --reach <file>`) adds an "Out in the world" card before the archetype.
 
 ```
-coding-wrapped reach --out reach-2026.json
-coding-wrapped crunch events-all-2026.json --reach reach-2026.json
+code-wrap reach --out reach-2026.json
+code-wrap crunch events-all-2026.json --reach reach-2026.json
 ```
 
 - **Microsoft Store**: installs for every app on the Partner Center account, by month and by country. This is the installs report, the number the Partner Center dashboard shows, not acquisitions (which count each account once and read about half). Set `STORE_TENANT_ID`, `STORE_CLIENT_ID` and `STORE_CLIENT_SECRET` for an Azure AD application linked to the account.
@@ -170,7 +170,7 @@ Set it today so next year's Wrapped has the whole year. In `~/.claude/settings.j
 { "cleanupPeriodDays": 3650 }
 ```
 
-Every agent-derived card prints a coverage line ("Claude Code since Nov 6") so the cards never imply a year they do not have. Git cards still carry the full year. `coding-wrapped sources` shows the earliest date per source.
+Every agent-derived card prints a coverage line ("Claude Code since Nov 6") so the cards never imply a year they do not have. Git cards still carry the full year. `code-wrap sources` shows the earliest date per source.
 
 ## Exports
 
@@ -186,7 +186,7 @@ Exports use the theme you are looking at. Cards are 1080 by 1920.
 
 ### Narrated video, and what leaves the machine
 
-Set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` before you start, and each card's narration line is sent to ElevenLabs to be spoken. A line holds stats only ("140 commits, 12 pull requests merged, 9 releases tagged."), never a project name. Nothing else is sent. Audio is cached in `~/.coding-wrapped/voice/`, so a second render needs no network.
+Set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` before you start, and each card's narration line is sent to ElevenLabs to be spoken. A line holds stats only ("140 commits, 12 pull requests merged, 9 releases tagged."), never a project name. Nothing else is sent. Audio is cached in `~/.code-wrap/voice/`, so a second render needs no network.
 
 Without a key the narrated video is silent. This is the only network call the tool makes.
 

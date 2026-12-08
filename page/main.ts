@@ -9,7 +9,7 @@ export let names: NameMap = (s) => s;
 export function setNames(m: NameMap) { names = m; }
 
 export type Theme = 'dark' | 'light';
-export const THEME_KEY = 'coding-wrapped-theme';
+export const THEME_KEY = 'code-wrap-theme';
 const root = document.documentElement;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -82,7 +82,7 @@ export function startPlayer(r: WrappedReport, stage: HTMLElement) {
               ? `Rendering video, about ${secs} seconds.`
               : `Recording, about ${secs} seconds. Keep this tab in front.`; },
           });
-          download(blob, `coding-wrapped-${res.report.year}.${ext}`);
+          download(blob, `code-wrap-${res.report.year}.${ext}`);
           status.textContent = '';
         } catch (e) {
           status.textContent = 'Video export failed.';
@@ -138,7 +138,7 @@ async function start() {
     startPlayer(r, stage);
   } catch {
     root.dataset.theme ||= preferred();
-    stage.innerHTML = '<p class="notice">Could not load wrapped.json. Run <code>coding-wrapped open wrapped-&lt;year&gt;.json</code>.</p>';
+    stage.innerHTML = '<p class="notice">Could not load wrapped.json. Run <code>code-wrap open wrapped-&lt;year&gt;.json</code>.</p>';
   }
 }
 start();

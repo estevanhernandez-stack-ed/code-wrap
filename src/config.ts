@@ -25,7 +25,16 @@ function parseHomes(raw: unknown): Record<string, Tag> | undefined {
   return out;
 }
 
-export const configPath = () => join(homedir(), '.coding-wrapped', 'config.json');
+/**
+ * Where config, the names map, voice cache and reports live: ~/.code-wrap. A machine set up before the rename has
+ * ~/.coding-wrapped instead; that folder keeps working until a ~/.code-wrap exists, so nobody loses their tags.
+ */
+export function dataHome(): string {
+  const now = join(homedir(), '.code-wrap');
+  const before = join(homedir(), '.coding-wrapped');
+  return !existsSync(now) && existsSync(before) ? before : now;
+}
+export const configPath = () => join(dataHome(), 'config.json');
 
 /** A config file that exists but cannot be parsed. The message names the user's own config path, for their terminal. */
 export class ConfigError extends Error {}

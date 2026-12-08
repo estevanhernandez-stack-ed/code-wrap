@@ -103,7 +103,7 @@ it('a split with no wall exits 2 with the message and writes nothing', async () 
     expect(lines_).toEqual([WALL_MESSAGE]);
     expect(existsSync(out)).toBe(false);
   }
-  expect(WALL_MESSAGE).toBe('A split report needs a tenant wall: tag every agent home as work or personal in config `homes`. Run `coding-wrapped sources` to see which are untagged.');
+  expect(WALL_MESSAGE).toBe('A split report needs a tenant wall: tag every agent home as work or personal in config `homes`. Run `code-wrap sources` to see which are untagged.');
   expect(() => crunchFile(p, { scope: 'work', out })).toThrow(/tenant wall/);
 });
 
@@ -220,19 +220,19 @@ it('work names unmask only in a --scope work report; all and personal never show
 
 it('work names come from this machine by default, and --work-names carries a file by hand', async () => {
   const ev = write('pair.json', pair());
-  mkdirSync(join(home, '.coding-wrapped'), { recursive: true });
+  mkdirSync(join(home, '.code-wrap'), { recursive: true });
   const out = join(home, 'w.json');
   await main(['crunch', ev, '--scope', 'work', '--out', out, '--tz', 'UTC'], () => {});
   expect(readFileSync(out, 'utf8')).not.toContain(REAL);
-  writeFileSync(join(home, '.coding-wrapped', 'work-names.json'), JSON.stringify({ wk1: REAL }));
+  writeFileSync(join(home, '.code-wrap', 'work-names.json'), JSON.stringify({ wk1: REAL }));
   await main(['crunch', ev, '--scope', 'work', '--out', out, '--tz', 'UTC'], () => {});
   expect(read(out).names).toEqual([REAL]);
-  writeFileSync(join(home, '.coding-wrapped', 'work-names.json'), '{}');
+  writeFileSync(join(home, '.code-wrap', 'work-names.json'), '{}');
   const carried = write('carried.json', { wk1: 'carried-name' });
   await main(['crunch', ev, '--scope', 'work', '--work-names', carried, '--out', out, '--tz', 'UTC'], () => {});
   expect(read(out).names).toEqual(['carried-name']);
   // a map on this machine never unmasks an all-scope report
-  writeFileSync(join(home, '.coding-wrapped', 'work-names.json'), JSON.stringify({ wk1: REAL }));
+  writeFileSync(join(home, '.code-wrap', 'work-names.json'), JSON.stringify({ wk1: REAL }));
   await main(['crunch', ev, '--out', out, '--tz', 'UTC'], () => {});
   expect(readFileSync(out, 'utf8')).not.toContain(REAL);
 });
@@ -248,7 +248,7 @@ it('end to end: collect with the opt-in, then crunch --scope work unmasks and --
     l({ type: 'event_msg', timestamp: '2026-03-02T10:20:00.000Z', payload: { type: 'user_message' } }),
   ].join('\n') + '\n');
   const f = await collect({ year: 2026, tz: 'UTC', homes: { claude: [], codex: [cx], antigravity: null, gemini: null }, extraReaders: [],
-    cfg: cfg({ homes: { [cx]: 'work', [join(home, 'nowhere')]: 'personal' } }), workNamesPath: join(home, '.coding-wrapped', 'work-names.json'), keepWorkNames: true });
+    cfg: cfg({ homes: { [cx]: 'work', [join(home, 'nowhere')]: 'personal' } }), workNamesPath: join(home, '.code-wrap', 'work-names.json'), keepWorkNames: true });
   expect(f.wall).toBe(true);
   const ev = write('real.json', f);
   const w = crunchFile(ev, { tz: 'UTC', namesPaths: null, scope: 'work', out: join(home, 'w.json') });

@@ -192,9 +192,9 @@ it('CLI: crunch embeds icons from the local home, --no-icons gives {}, and the c
   const home = mk();
   for (const k of ['HOME', 'USERPROFILE', 'LOCALAPPDATA']) vi.stubEnv(k, home);
   const s = setup();
-  mkdirSync(join(home, '.coding-wrapped'), { recursive: true });
-  writeFileSync(join(home, '.coding-wrapped', 'names.json'), JSON.stringify({ pp: 'demo-app' }));
-  writeIconMap({ pp: { path: s.logo, root: s.d } }, join(home, '.coding-wrapped', 'icons.json'));
+  mkdirSync(join(home, '.code-wrap'), { recursive: true });
+  writeFileSync(join(home, '.code-wrap', 'names.json'), JSON.stringify({ pp: 'demo-app' }));
+  writeIconMap({ pp: { path: s.logo, root: s.d } }, join(home, '.code-wrap', 'icons.json'));
   const out: string[] = [];
   const crunch = (...flags: string[]) => main(['crunch', s.ev, '--tz', 'UTC', '--out', join(s.d, 'cli.json'), ...flags], (x) => out.push(x));
   expect(await crunch()).toBe(0);

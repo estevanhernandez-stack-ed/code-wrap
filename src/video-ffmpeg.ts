@@ -1,8 +1,9 @@
+import { dataHome } from './config.js';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { unzipSync } from 'fflate';
@@ -23,7 +24,7 @@ export interface Voice { key: string; voiceId: string }
 export interface RenderOpts {
   pngs: Buffer[]; narration: string[]; workDir: string; voice?: Voice;
   fetchFn?: typeof fetch;     // seam for tests: the real call is the global fetch
-  voiceDir?: string;          // seam for tests: defaults to ~/.coding-wrapped/voice
+  voiceDir?: string;          // seam for tests: defaults to ~/.code-wrap/voice
 }
 
 async function voiceFor(text: string, o: { voice: Voice; fetchFn: typeof fetch; voiceDir: string }): Promise<string> {
@@ -48,7 +49,7 @@ async function voiceFor(text: string, o: { voice: Voice; fetchFn: typeof fetch; 
 export async function renderVideo(o: RenderOpts): Promise<string> {
   mkdirSync(o.workDir, { recursive: true });
   const fetchFn = o.fetchFn ?? fetch;
-  const voiceDir = o.voiceDir ?? join(homedir(), '.coding-wrapped', 'voice');
+  const voiceDir = o.voiceDir ?? join(dataHome(), 'voice');
   const segs: string[] = [];
   for (const [i, png] of o.pngs.entries()) {
     const img = join(o.workDir, `card-${i}.png`);
@@ -68,7 +69,7 @@ export async function renderVideo(o: RenderOpts): Promise<string> {
   // Names relative to the list file: no drive letters or backslashes for the concat parser to trip on.
   const list = join(o.workDir, 'list.txt');
   writeFileSync(list, segs.map((_s, i) => `file 'seg-${i}.mp4'`).join('\n'));
-  const out = join(o.workDir, 'coding-wrapped.mp4');
+  const out = join(o.workDir, 'code-wrap.mp4');
   await ff(['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', out]);
   return out;
 }

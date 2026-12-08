@@ -10,13 +10,13 @@ const KEY = 'test-key-not-real-0000';
 const VOICE = 'voice-test-id';
 let home = '';
 beforeEach(() => {
-  // A temp home: the voice cache lives under it, never under the real ~/.coding-wrapped.
+  // A temp home: the voice cache lives under it, never under the real ~/.code-wrap.
   home = mkdtempSync(join(tmpdir(), 'cw-ff-home-'));
   vi.stubEnv('HOME', home); vi.stubEnv('USERPROFILE', home); vi.stubEnv('LOCALAPPDATA', join(home, 'local'));
 });
 afterEach(() => { vi.unstubAllEnvs(); });
 
-const cacheFile = (text: string) => join(home, '.coding-wrapped', 'voice', createHash('sha256').update(VOICE + text).digest('hex') + '.mp3');
+const cacheFile = (text: string) => join(home, '.code-wrap', 'voice', createHash('sha256').update(VOICE + text).digest('hex') + '.mp3');
 const noNetwork = vi.fn(async () => { throw new Error('network is off in tests'); });
 
 it.skipIf(!hasFfmpeg)('renders a silent vertical mp4 at 3 s per card', async () => {
@@ -32,7 +32,7 @@ it.skipIf(!hasFfmpeg)('renders a silent vertical mp4 at 3 s per card', async () 
 
 it.skipIf(!hasFfmpeg)('a cached narration file sets the segment to max(3.0, audio + 0.35) and needs no network', async () => {
   const d = mkdtempSync(join(tmpdir(), 'cw-ff-'));
-  mkdirSync(join(home, '.coding-wrapped', 'voice'), { recursive: true });
+  mkdirSync(join(home, '.code-wrap', 'voice'), { recursive: true });
   writeFileSync(cacheFile('A long line.'), silentMp3(d, 3));      // 3.35 s
   writeFileSync(cacheFile('Short.'), silentMp3(d, 1, 'b.mp3'));   // floors at 3.0 s
   const png = card(d);
@@ -71,7 +71,7 @@ it.skipIf(!hasFfmpeg)('a configured key that fails is an error with the status o
   expect((err as Error).message).toContain('narration failed: HTTP 401');
   expect((err as Error).message).not.toContain('BODY-SECRET-MARKER');
   expect((err as Error).message).not.toContain(KEY);
-  expect(existsSync(join(home, '.coding-wrapped', 'voice')) ? readdirSync(join(home, '.coding-wrapped', 'voice')) : []).toEqual([]);
+  expect(existsSync(join(home, '.code-wrap', 'voice')) ? readdirSync(join(home, '.code-wrap', 'voice')) : []).toEqual([]);
   // A thrown fetch (network down) is also an error, still without the key.
   const down = await renderVideo({ pngs: [png], narration: ['Hello.'], workDir: d, voice: { key: KEY, voiceId: VOICE },
     fetchFn: async () => { throw new Error(`socket hang up ${KEY}`); } }).catch((e: Error) => e);

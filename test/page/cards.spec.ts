@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { tinyPng } from '../helpers/png.js';
 
-const KEY = 'coding-wrapped-theme';
+const KEY = 'code-wrap-theme';
 const withTheme = (page: Page, theme: 'dark' | 'light') =>
   page.addInitScript(([k, t]) => localStorage.setItem(k, t), [KEY, theme] as const);
 const ready = async (page: Page) => {

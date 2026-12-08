@@ -79,10 +79,10 @@ describe('config paths: ~ and relative keys', () => {
     home = mkdtempSync(join(tmpdir(), 'cw-tilde-'));
     vi.stubEnv('HOME', home); vi.stubEnv('USERPROFILE', home); vi.stubEnv('LOCALAPPDATA', join(home, 'local'));
     vi.stubEnv('CLAUDE_CONFIG_DIR', ''); vi.stubEnv('CODEX_HOME', '');
-    mkdirSync(join(home, '.coding-wrapped'));
+    mkdirSync(join(home, '.code-wrap'));
   });
   afterEach(() => { vi.unstubAllEnvs(); });
-  const writeCfg = (o: object) => { const p = join(home, '.coding-wrapped', 'config.json'); writeFileSync(p, JSON.stringify(o)); return p; };
+  const writeCfg = (o: object) => { const p = join(home, '.code-wrap', 'config.json'); writeFileSync(p, JSON.stringify(o)); return p; };
 
   it('"~/work/client": "work" tags a repo under it as work', () => {
     const repo = makeRepo(join(home, 'work', 'client', 'site'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': 'x\n' } }]);
@@ -111,7 +111,7 @@ describe('config paths: ~ and relative keys', () => {
 
   it('a relative key resolves against the config folder, and sources warns naming the key as written', async () => {
     const c = loadConfig(writeCfg({ emails: ['me@example.com'], tags: { folders: { 'clients/acme-like': 'work' }, repos: {} } }));
-    expect(folderTagFor(c, join(home, '.coding-wrapped', 'clients', 'acme-like', 'x'))).toBe('work');
+    expect(folderTagFor(c, join(home, '.code-wrap', 'clients', 'acme-like', 'x'))).toBe('work');
     expect(folderTagFor(c, join(process.cwd(), 'clients', 'acme-like', 'x'))).toBeUndefined();
     expect(c.relativeKeys).toEqual(['clients/acme-like']);
     const out: string[] = [];
@@ -120,4 +120,21 @@ describe('config paths: ~ and relative keys', () => {
     expect(warn).toHaveLength(1);
     expect(warn[0]).toMatch(/relative/);
   });
+});
+
+it('keeps using ~/.coding-wrapped from before the rename until a ~/.code-wrap exists', async () => {
+  const { mkdtempSync, mkdirSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const h = mkdtempSync(join(tmpdir(), 'cw-home-'));
+  const was = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = h; process.env.USERPROFILE = h;
+  try {
+    const { dataHome } = await import('../src/config.js');
+    expect(dataHome()).toBe(join(h, '.code-wrap'));             // a new machine
+    mkdirSync(join(h, '.coding-wrapped'));
+    expect(dataHome()).toBe(join(h, '.coding-wrapped'));        // set up before the rename
+    mkdirSync(join(h, '.code-wrap'));
+    expect(dataHome()).toBe(join(h, '.code-wrap'));             // the new folder wins once it exists
+  } finally { process.env.HOME = was.HOME; process.env.USERPROFILE = was.USERPROFILE; }
 });

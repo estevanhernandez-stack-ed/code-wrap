@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tinyPng } from '../helpers/png.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
-const KEY = 'coding-wrapped-theme';
+const KEY = 'code-wrap-theme';
 const withTheme = (page: Page, theme: 'dark' | 'light') =>
   page.addInitScript(([k, t]) => localStorage.setItem(k, t), [KEY, theme] as const);
 const ready = async (page: Page) => {
@@ -86,7 +86,7 @@ test('Export video downloads a file of the right length and frees the button', a
   await expect(page.locator('#status')).toHaveText(/^(Rendering video, about \d+ seconds\.|Recording, about \d+ seconds\. Keep this tab in front\.)$/);
   const dl = await got;
   const name = dl.suggestedFilename();
-  expect(name).toMatch(/^coding-wrapped-2026\.(mp4|webm)$/);
+  expect(name).toMatch(/^code-wrap-2026\.(mp4|webm)$/);
   mkdirSync(OUT, { recursive: true });
   const file = `${OUT}/${name}`;
   await dl.saveAs(file);

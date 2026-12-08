@@ -3,7 +3,7 @@ import { unzipSync } from 'fflate';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tinyPng } from '../helpers/png.js';
 
-const KEY = 'coding-wrapped-theme';
+const KEY = 'code-wrap-theme';
 const withTheme = (page: Page, theme: 'dark' | 'light') =>
   page.addInitScript(([k, t]) => localStorage.setItem(k, t), [KEY, theme] as const);
 const ready = async (page: Page) => {
@@ -84,7 +84,7 @@ test('export all downloads a zip with one PNG per card, each 1080x1920', async (
   const ids: string[] = await page.evaluate(() => (window as any).__report.cards.map((c: any) => c.id));
   await page.click('#export');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#review-export-all')]);
-  expect(dl.suggestedFilename()).toBe('coding-wrapped-2026-cards.zip');
+  expect(dl.suggestedFilename()).toBe('code-wrap-2026-cards.zip');
   const files = unzipSync(await bytes(dl));
   expect(Object.keys(files)).toEqual(ids.map((id, i) => `${String(i + 1).padStart(2, '0')}-${id}.png`));
   for (const png of Object.values(files)) expect(dims(png)).toEqual([1080, 1920]);
@@ -124,7 +124,7 @@ test('the review lists real names only; stand-ins pass through, and an empty lis
   await expect(page.locator('#review-none')).toHaveText('No project names to hide.');
   await expect(page.locator('#review ul li')).toHaveCount(0);
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#review-export-all')]);
-  expect(dl.suggestedFilename()).toBe('coding-wrapped-2026-cards.zip');
+  expect(dl.suggestedFilename()).toBe('code-wrap-2026-cards.zip');
 });
 
 test('a real icon is exported only when its project name is revealed', async ({ page }) => {
@@ -186,7 +186,7 @@ test('Export this card downloads the card on screen', async ({ page }) => {
   const id = await page.locator('#stage .card').getAttribute('data-card');
   await page.click('#export');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#review-export-card')]);
-  expect(dl.suggestedFilename()).toBe(`coding-wrapped-2026-03-${id}.png`);
+  expect(dl.suggestedFilename()).toBe(`code-wrap-2026-03-${id}.png`);
   expect(dims(await bytes(dl))).toEqual([1080, 1920]);
   await expect(page.locator('#review')).toBeHidden();
 });
@@ -229,7 +229,7 @@ test('Export this card exports the card that was on screen when Export was press
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('#stage .card')).toHaveAttribute('data-card', 'decisions');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#review-export-card')]);
-  expect(dl.suggestedFilename()).toBe(`coding-wrapped-2026-${String(at + 1).padStart(2, '0')}-decisions.png`);
+  expect(dl.suggestedFilename()).toBe(`code-wrap-2026-${String(at + 1).padStart(2, '0')}-decisions.png`);
 });
 
 test('a real name shaped like a pseudonym is listed and exported as an alias', async ({ page }) => {

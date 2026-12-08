@@ -2,9 +2,9 @@ import { defineConfig } from '@playwright/test';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-// The crunch step reads ~/.coding-wrapped (config, names map). Point it at an empty temp home so the
+// The crunch step reads ~/.code-wrap (config, names map). Point it at an empty temp home so the
 // snapshots depend on the invented fixture alone, never on this machine's real files.
-const home = join(tmpdir(), 'coding-wrapped-pw-home');
+const home = join(tmpdir(), 'code-wrap-pw-home');
 
 export default defineConfig({
   testDir: 'test/page',

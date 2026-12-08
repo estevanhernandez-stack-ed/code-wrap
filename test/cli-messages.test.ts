@@ -9,10 +9,10 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'cw-msg-'));
   vi.stubEnv('HOME', home); vi.stubEnv('USERPROFILE', home); vi.stubEnv('LOCALAPPDATA', join(home, 'local'));
   vi.stubEnv('CLAUDE_CONFIG_DIR', ''); vi.stubEnv('CODEX_HOME', '');
-  mkdirSync(join(home, '.coding-wrapped'));
+  mkdirSync(join(home, '.code-wrap'));
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
-const cfgFile = () => join(home, '.coding-wrapped', 'config.json');
+const cfgFile = () => join(home, '.code-wrap', 'config.json');
 const run = async (args: string[]) => { const out: string[] = []; const code = await main(args, (s) => out.push(s)); return { code, text: out.join('\n'), out }; };
 
 // I-4

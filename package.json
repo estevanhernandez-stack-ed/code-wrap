@@ -1,9 +1,9 @@
 {
-  "name": "coding-wrapped",
+  "name": "code-wrap",
   "version": "0.1.0",
   "description": "Your year in code, Wrapped style. Local only.",
   "type": "module",
-  "bin": { "coding-wrapped": "dist/cli.js" },
+  "bin": { "code-wrap": "dist/cli.js" },
   "files": ["dist", "README.md"],
   "engines": { "node": ">=20.11" },
   "scripts": {

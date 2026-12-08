@@ -349,7 +349,7 @@ export function renderCard(card: Card, names: NameMap, year: number, sources?: s
     ? `<div class="progress" aria-hidden="true">${Array.from({ length: pos.total }, (_, i) => `<i${i <= pos.index ? ' class="on"' : ''}></i>`).join('')}</div>` : '';
   // The crescent is the Night Shift signature in the light look; other archetypes keep a clear field.
   el.innerHTML = `${progress}${night ? '<div class="moon only-light" aria-hidden="true"></div>' : ''}
-    <header class="masthead"><span class="label">Coding Wrapped${card.id === 'year' && scope && SCOPE_LABEL[scope] ? `<span class="scope">${SCOPE_LABEL[scope]}</span>` : ''}</span><span class="label year">${year}</span></header>
+    <header class="masthead"><span class="label">Code-Wrap${card.id === 'year' && scope && SCOPE_LABEL[scope] ? `<span class="scope">${SCOPE_LABEL[scope]}</span>` : ''}</span><span class="label year">${year}</span></header>
     <div class="body">${BODY[card.id](card.data as D, names, year, icons)}</div>
     <footer class="foot">
       ${card.coverage ? `<p class="coverage">${segments(card.coverage)}</p>` : ''}

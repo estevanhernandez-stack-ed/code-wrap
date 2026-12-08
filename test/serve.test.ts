@@ -51,7 +51,7 @@ it('rejects a foreign Host header (DNS rebinding)', async () => {
 });
 
 it('builds collect options from the flags', () => {
-  // A temp home: the options read ~/.coding-wrapped/config.json, never the real one.
+  // A temp home: the options read ~/.code-wrap/config.json, never the real one.
   const home = mkdtempSync(join(tmpdir(), 'cw-home-'));
   vi.stubEnv('HOME', home); vi.stubEnv('USERPROFILE', home); vi.stubEnv('LOCALAPPDATA', join(home, 'local'));
   const o = collectOpts({ host: 'x', 'keep-names': true, 'work-surface': true, year: '2025', root: ['/r'], 'config-dir': ['/c'] });

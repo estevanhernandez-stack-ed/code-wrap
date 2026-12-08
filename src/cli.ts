@@ -3,7 +3,6 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { writeFileSync, mkdirSync, realpathSync, existsSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
-import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import type { Event, EventsFile, SourceStatus } from './types.js';
 import type { WrappedReport, Scope, Metrics } from './crunch/types.js';
@@ -11,7 +10,7 @@ import { computeMetrics } from './crunch/metrics.js';
 import { buildReport } from './crunch/report.js';
 import { inYear } from './crunch/time.js';
 import { isPseudonym } from './pseudonym.js';
-import { loadConfig, ConfigError, type Config } from './config.js';
+import { loadConfig, ConfigError, dataHome, type Config } from './config.js';
 import { readDecisionTitles } from './readers/decisions.js';
 import { namesPath, iconsPath, workNamesPath, readNameMap, readIconMap } from './names.js';
 import { iconDataUrl, insideRoot } from './icons.js';
@@ -24,7 +23,7 @@ import { collectReach, readReach, reachCard } from './reach/index.js';
 
 export type Print = (s: string) => void;
 
-const USAGE = `Usage: coding-wrapped [command] [options]
+const USAGE = `Usage: code-wrap [command] [options]
 
 Commands:
   (none)            collect, crunch and open the report
@@ -44,7 +43,7 @@ Options:
   --no-icons        crunch, run: no project icons on the cards (default: icons from the project's own repo, real names only)
   --tz <zone>       crunch: time zone (default: this machine's)
   --keep-names      collect: keep personal project names in the file (default: masked)
-  --keep-work-names collect: keep real work project names in ~/.coding-wrapped/work-names.json, on this machine only
+  --keep-work-names collect: keep real work project names in ~/.code-wrap/work-names.json, on this machine only
   --scope <s>       crunch, run: all (default), personal or work. personal and work need a tenant wall (config homes)
   --work-names <f>  crunch: work names map carried from the work machine (repeatable); used by --scope work only
   --work-surface    collect, crunch: projects with no tag count as work on this machine
@@ -96,7 +95,7 @@ commands.collect = async (_rest, v, print) => {
   // The same rule collect masks by: --keep-names or maskNames false keeps real personal names in the file.
   print(o.keepNames || o.cfg.maskNames === false
     ? `Wrote ${out}: ${f.events.length} events. Personal project names are not masked: this file holds your real personal project names. Work names stay masked. Move it with care and keep it to yourself. Change the machine label with --host.`
-    : `Wrote ${out}: ${f.events.length} events. Project names are masked; real names stay in ~/.coding-wrapped/names.json. It still holds times; keep it to yourself. Change the machine label with --host.`);
+    : `Wrote ${out}: ${f.events.length} events. Project names are masked; real names stay in ~/.code-wrap/names.json. It still holds times; keep it to yourself. Change the machine label with --host.`);
   return 0;
 };
 commands.merge = async (rest, v, print) => {
@@ -116,7 +115,7 @@ export interface CrunchOpts { out?: string; tz?: string; namesPaths?: string[] |
   onMetrics?: (m: Metrics) => void }   // hidden hook for --debug-archetypes
 
 export class WallError extends Error {}
-export const WALL_MESSAGE = 'A split report needs a tenant wall: tag every agent home as work or personal in config `homes`. Run `coding-wrapped sources` to see which are untagged.';
+export const WALL_MESSAGE = 'A split report needs a tenant wall: tag every agent home as work or personal in config `homes`. Run `code-wrap sources` to see which are untagged.';
 const SCOPES = ['all', 'personal', 'work'];
 const scopeOf = (v: CliValues): Scope | undefined =>
   v.scope === undefined ? 'all' : typeof v.scope === 'string' && SCOPES.includes(v.scope) ? (v.scope as Scope) : undefined;
@@ -256,10 +255,10 @@ commands.sources = async (_rest, v, print) => {
   if (wall.wall) print('Tenant wall: proper. Every agent home found is tagged, so --scope personal and --scope work are available.');
   else if (wall.untaggedHomes.length) print(`Tenant wall: not set. Untagged homes: ${wall.untaggedHomes.join(', ')}. Add each to config.json as "homes": { "<full path of the home>": "work" } (or "personal" or "excluded").`);
   else print('Tenant wall: not set. No agent home was found on this machine, so there is nothing to wall.');
-  if (wall.keepWorkNames) print('Work names kept on this machine, in ~/.coding-wrapped/work-names.json. They show only in a --scope work report.');
+  if (wall.keepWorkNames) print('Work names kept on this machine, in ~/.code-wrap/work-names.json. They show only in a --scope work report.');
   // The key as the user wrote it in their own config, never a discovered path.
   for (const k of opts.cfg.relativeKeys ?? []) print(`Config: "${k}" is a relative path, so it is read from the config file's folder. Use a full path or start it with ~/.`);
-  print('Tags and emails: ~/.coding-wrapped/config.json');
+  print('Tags and emails: ~/.code-wrap/config.json');
   return 0;
 };
 
@@ -274,10 +273,24 @@ const openBrowser = (url: string) => {
   child.unref();
 };
 
+/**
+ * The server once stopped with exit code 4 and no message, and this code never returns 4. From here on it always
+ * says why it stopped: a signal, an uncaught error, or the exit code. No line at all means the process was killed
+ * from outside, which skips every handler.
+ */
+function watchExit(print: Print): void {
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'] as const)
+    process.on(sig, () => { print(`Stopped (${sig}).`); process.exit(0); });
+  process.on('uncaughtException', (e) => { console.error(`Server stopped on an error: ${e instanceof Error ? e.stack ?? e.message : String(e)}`); process.exit(1); });
+  process.on('unhandledRejection', (e) => { console.error(`Server stopped on an error: ${e instanceof Error ? e.stack ?? e.message : String(e)}`); process.exit(1); });
+  process.on('exit', (code) => { if (code !== 0) console.error(`Server exited with code ${code}.`); });
+}
+
 async function openReport(reportPath: string, v: CliValues, print: Print): Promise<number> {
   const s = await serve({ reportPath, pageDir: pageDir(), port: v.port ? Number(v.port) : undefined, ffmpeg: hasFfmpeg(), video: videoHandler(reportPath) });
   print(`Your Wrapped is at ${s.url} (this machine only). Ctrl+C to stop.`);
   if (!v['no-browser']) openBrowser(s.url);
+  watchExit(print);
   await new Promise(() => {});   // serve until interrupted
   return 0;
 }
@@ -308,7 +321,7 @@ commands.run = async (_rest, v, print) => {
   const scope = scopeOf(v);
   if (!scope) { print(BAD_SCOPE); return 2; }
   const o = collectOpts(v);
-  const dir = join(homedir(), '.coding-wrapped', String(o.year));
+  const dir = join(dataHome(), String(o.year));
   const f = await collect(o);
   if (scope !== 'all' && f.wall !== true && !list(v.with).length) { print(WALL_MESSAGE); return 2; }   // before anything is written
   mkdirSync(dir, { recursive: true });

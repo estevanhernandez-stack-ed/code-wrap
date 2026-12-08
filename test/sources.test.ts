@@ -17,8 +17,8 @@ it('sources prints the untagged count line, counts only', async () => {
   process.env.HOME = home; process.env.USERPROFILE = home;
   delete process.env.CLAUDE_CONFIG_DIR; delete process.env.CODEX_HOME;
   process.env.LOCALAPPDATA = join(home, 'AppData', 'Local');
-  mkdirSync(join(home, '.coding-wrapped'));
-  writeFileSync(join(home, '.coding-wrapped', 'config.json'), JSON.stringify({ emails: ['me@example.com'] }));
+  mkdirSync(join(home, '.code-wrap'));
+  writeFileSync(join(home, '.code-wrap', 'config.json'), JSON.stringify({ emails: ['me@example.com'] }));
   const root = join(home, 'code');
   for (const n of ['alpha-repo', 'beta-repo'])
     makeRepo(join(root, n), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': lines(2) + n } }]);

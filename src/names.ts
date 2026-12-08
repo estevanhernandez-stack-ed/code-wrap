@@ -1,8 +1,8 @@
+import { dataHome } from './config.js';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { homedir } from 'node:os';
 
-const dataDir = () => join(homedir(), '.coding-wrapped');
+const dataDir = () => dataHome();
 export const namesPath = () => join(dataDir(), 'names.json');
 export const iconsPath = () => join(dataDir(), 'icons.json');
 export const workNamesPath = () => join(dataDir(), 'work-names.json');

@@ -162,8 +162,8 @@ it('mergeEvents: the wall is proper only when every input says so; a missing fie
 it('sources prints the wall status, naming an untagged home by its last segment only', async () => {
   const cl = claudeHome('claude-untagged-home', join(home, 'x'), 's1');
   vi.stubEnv('CLAUDE_CONFIG_DIR', cl);
-  mkdirSync(join(home, '.coding-wrapped'), { recursive: true });
-  writeFileSync(join(home, '.coding-wrapped', 'config.json'), JSON.stringify({ emails: ['me@example.com'], homes: { [join(home, 'elsewhere')]: 'work' } }));
+  mkdirSync(join(home, '.code-wrap'), { recursive: true });
+  writeFileSync(join(home, '.code-wrap', 'config.json'), JSON.stringify({ emails: ['me@example.com'], homes: { [join(home, 'elsewhere')]: 'work' } }));
   const out: string[] = [];
   expect(await main(['sources', '--year', '2026'], (s) => out.push(s))).toBe(0);
   const text = out.join('\n');
@@ -174,21 +174,21 @@ it('sources prints the wall status, naming an untagged home by its last segment 
   expect(text).not.toContain(home);                       // no full path anywhere in the output
   expect(text).not.toContain(tmpdir());
   out.length = 0;
-  writeFileSync(join(home, '.coding-wrapped', 'config.json'), JSON.stringify({ emails: ['me@example.com'], homes: { [cl]: 'work' } }));
+  writeFileSync(join(home, '.code-wrap', 'config.json'), JSON.stringify({ emails: ['me@example.com'], homes: { [cl]: 'work' } }));
   await main(['sources', '--year', '2026'], (s) => out.push(s));
   expect(out.find((l) => l.startsWith('Tenant wall'))).toContain('proper');
 });
 
 it('collect never writes a work names map unless asked, and sources writes nothing', async () => {
   const repo = makeRepo(join(home, 'code', 'acme-widget'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.txt': lines(2) } }]);
-  mkdirSync(join(home, '.coding-wrapped'), { recursive: true });
-  writeFileSync(join(home, '.coding-wrapped', 'config.json'), JSON.stringify({ emails: ['me@example.com'], roots: [join(home, 'code')],
+  mkdirSync(join(home, '.code-wrap'), { recursive: true });
+  writeFileSync(join(home, '.code-wrap', 'config.json'), JSON.stringify({ emails: ['me@example.com'], roots: [join(home, 'code')],
     tags: { folders: {}, repos: { 'acme-widget': 'work' } } }));
   const out: string[] = [];
   await main(['collect', '--year', '2026', '--out', join(home, 'e.json')], (s) => out.push(s));
-  expect(existsSync(join(home, '.coding-wrapped', 'work-names.json'))).toBe(false);
+  expect(existsSync(join(home, '.code-wrap', 'work-names.json'))).toBe(false);
   await main(['sources', '--year', '2026', '--keep-work-names'], (s) => out.push(s));
-  expect(existsSync(join(home, '.coding-wrapped', 'work-names.json'))).toBe(false);
+  expect(existsSync(join(home, '.code-wrap', 'work-names.json'))).toBe(false);
   expect(out.join('\n')).toContain('Work names kept on this machine');
   expect(readFileSync(join(home, 'e.json'), 'utf8')).not.toContain('acme-widget');
   void repo;
@@ -240,12 +240,12 @@ it('a folder-excluded repo loses every event from every reader, and its names an
 it('run --scope work with no wall exits 2 before writing anything', async () => {
   const a = claudeHome('.claude', join(home, 'x'), 's1');
   void a;
-  mkdirSync(join(home, '.coding-wrapped'), { recursive: true });
-  writeFileSync(join(home, '.coding-wrapped', 'config.json'), JSON.stringify({ emails: ['me@example.com'] }));
+  mkdirSync(join(home, '.code-wrap'), { recursive: true });
+  writeFileSync(join(home, '.code-wrap', 'config.json'), JSON.stringify({ emails: ['me@example.com'] }));
   const out: string[] = [];
   expect(await main(['run', '--scope', 'work', '--year', '2026', '--no-browser'], (s) => out.push(s))).toBe(2);
-  expect(out).toEqual(['A split report needs a tenant wall: tag every agent home as work or personal in config `homes`. Run `coding-wrapped sources` to see which are untagged.']);
-  expect(existsSync(join(home, '.coding-wrapped', '2026'))).toBe(false);
+  expect(out).toEqual(['A split report needs a tenant wall: tag every agent home as work or personal in config `homes`. Run `code-wrap sources` to see which are untagged.']);
+  expect(existsSync(join(home, '.code-wrap', '2026'))).toBe(false);
 });
 
 it('collect drops an event whose id is excluded by another reader, even if the event itself says personal', async () => {

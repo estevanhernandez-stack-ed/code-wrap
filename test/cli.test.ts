@@ -6,7 +6,7 @@ describe('cli', () => {
     const out: string[] = [];
     const code = await main(['bogus'], (s) => out.push(s));
     expect(code).toBe(2);
-    expect(out.join('\n')).toContain('Usage: coding-wrapped');
+    expect(out.join('\n')).toContain('Usage: code-wrap');
   });
   it('returns 0 for --help', async () => {
     expect(await main(['--help'], () => {})).toBe(0);

@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 
-const KEY = 'coding-wrapped-theme';
+const KEY = 'code-wrap-theme';
 const withTheme = (page: Page, theme: 'dark' | 'light') =>
   page.addInitScript(([k, t]) => localStorage.setItem(k, t), [KEY, theme] as const);
 const ready = async (page: Page) => {
@@ -49,7 +49,7 @@ test('narrated export posts the reviewed zip and downloads an mp4 of the right l
   expect(sent['origin']).toBe('http://127.0.0.1:4789');
   // The zip's entries are checked by the server (NN-<cardId>.png, 1080x1920, ids from the report); a 200 and the duration prove them.
   const dl = await got;
-  expect(dl.suggestedFilename()).toBe('coding-wrapped-2026-narrated.mp4');
+  expect(dl.suggestedFilename()).toBe('code-wrap-2026-narrated.mp4');
   mkdirSync(OUT, { recursive: true });
   const file = `${OUT}/narrated.mp4`;
   await dl.saveAs(file);

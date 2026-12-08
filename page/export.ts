@@ -58,7 +58,7 @@ async function zipCards(x: ReviewResult): Promise<Blob> {
 }
 
 export async function exportAll(x: ReviewResult) {
-  download(await zipCards(x), `coding-wrapped-${x.report.year}-cards.zip`);
+  download(await zipCards(x), `code-wrap-${x.report.year}-cards.zip`);
 }
 
 /** The same zip, posted to the CLI, which builds a narrated mp4 with ffmpeg. The server never re-renders a card,
@@ -66,12 +66,12 @@ export async function exportAll(x: ReviewResult) {
 export async function exportNarrated(x: ReviewResult) {
   const res = await fetch('./api/video', { method: 'POST', headers: { 'content-type': 'application/zip' }, body: await zipCards(x) });
   if (!res.ok) throw new Error(await res.text());
-  download(await res.blob(), `coding-wrapped-${x.report.year}-narrated.mp4`);
+  download(await res.blob(), `code-wrap-${x.report.year}-narrated.mp4`);
 }
 
 export async function exportOne(x: ReviewResult, index: number) {
   const r = x.report;
-  download(await pngOf(r, x, index), `coding-wrapped-${r.year}-${two(index + 1)}-${r.cards[index].id}.png`);
+  download(await pngOf(r, x, index), `code-wrap-${r.year}-${two(index + 1)}-${r.cards[index].id}.png`);
 }
 
 export function download(b: Blob, name: string) {
