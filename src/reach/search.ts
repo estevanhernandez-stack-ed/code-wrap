@@ -30,7 +30,7 @@ export function adcToken(env: NodeJS.ProcessEnv = process.env): GoogleAuth | und
 /**
  * Google Search Console clicks and impressions, by month, for every verified property, or for the ones named in
  * `only`. Search Console keeps 16 months, so a whole year is there to read in December. A domain property
- * (sc-domain:x) already holds every URL-prefix property under that domain, so those are skipped to avoid counting
+ * (sc-domain:x) already holds every URL-prefix property and subdomain property under that domain, so those are skipped to avoid counting
  * the same click twice.
  */
 export async function fetchSearch(year: number, through: string,
@@ -71,11 +71,15 @@ export async function fetchSearch(year: number, through: string,
 
 const fail = (error: string) => ({ source: { name: 'search-console' as const, status: 'failed' as const, error }, data: null });
 
-/** Drops URL-prefix properties whose host falls under a domain property in the same list. */
+/** Drops properties a domain property in the same list already holds: URL-prefix properties on its host or a
+ *  subdomain, and domain properties for its subdomains (sc-domain:a.dev covers sc-domain:blog.a.dev). */
 export function dropCovered(urls: string[]): string[] {
   const domains = urls.filter((u) => u.startsWith('sc-domain:')).map((u) => u.slice('sc-domain:'.length).toLowerCase());
   return urls.filter((u) => {
-    if (u.startsWith('sc-domain:')) return true;
+    if (u.startsWith('sc-domain:')) {
+      const me = u.slice('sc-domain:'.length).toLowerCase();
+      return !domains.some((d) => me.endsWith(`.${d}`));
+    }
     let host: string;
     try { host = new URL(u).hostname.toLowerCase(); } catch { return true; }
     return !domains.some((d) => host === d || host.endsWith(`.${d}`));

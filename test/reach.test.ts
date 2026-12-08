@@ -76,6 +76,7 @@ it('reads Search Console by month, skips unverified and covered properties, and 
 
 it('drops URL-prefix properties under a domain property and names sites plainly', () => {
   expect(dropCovered(['sc-domain:a.dev', 'https://a.dev/', 'https://blog.a.dev/', 'https://b.dev/'])).toEqual(['sc-domain:a.dev', 'https://b.dev/']);
+  expect(dropCovered(['sc-domain:a.dev', 'sc-domain:x.a.dev', 'sc-domain:ba.dev'])).toEqual(['sc-domain:a.dev', 'sc-domain:ba.dev']);
   expect(siteName('sc-domain:a.dev')).toBe('a.dev');
   expect(siteName('https://b.dev/')).toBe('b.dev');
 });
