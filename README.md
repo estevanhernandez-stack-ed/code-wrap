@@ -11,7 +11,7 @@ You need [Node.js](https://nodejs.org) 20.11 or newer.
 1. Run it:
 
    ```
-   npx code-wrap
+   npx @626labs/code-wrap
    ```
 
 2. Your browser opens on your year. Step through the cards with the arrow keys or the buttons.
@@ -48,6 +48,8 @@ code-wrap crunch events-laptop-2026.json
 code-wrap open wrapped-2026.json
 code-wrap --help
 ```
+
+To keep it around, install it once with `npm install -g @626labs/code-wrap`, then run `code-wrap` any time.
 
 From a clone instead of npm:
 
