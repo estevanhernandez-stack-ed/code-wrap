@@ -1,11 +1,38 @@
 {
   "name": "code-wrap",
   "version": "0.1.0",
-  "description": "Your year in code, Wrapped style. Local only.",
+  "description": "Your year in code, Wrapped style: agent logs and git history as shareable story cards. Runs on your machine; nothing is uploaded.",
+  "keywords": [
+    "wrapped",
+    "year-in-review",
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "git",
+    "developer-stats",
+    "cli"
+  ],
+  "homepage": "https://github.com/estevanhernandez-stack-ed/code-wrap#readme",
+  "bugs": {
+    "url": "https://github.com/estevanhernandez-stack-ed/code-wrap/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/estevanhernandez-stack-ed/code-wrap.git"
+  },
+  "license": "MIT",
+  "author": "626Labs LLC",
   "type": "module",
-  "bin": { "code-wrap": "dist/cli.js" },
-  "files": ["dist", "README.md"],
-  "engines": { "node": ">=20.11" },
+  "bin": {
+    "code-wrap": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.11"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json && vite build",
     "test": "vitest run",
@@ -13,8 +40,6 @@
     "dev:page": "vite",
     "prepublishOnly": "npm run build"
   },
-  "license": "MIT",
-  "author": "626Labs LLC",
   "dependencies": {
     "fflate": "^0.8.2"
   },

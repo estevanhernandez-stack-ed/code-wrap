@@ -35,7 +35,7 @@ export function buildReport(raw: Metrics, o: { scope?: Scope; revealWork?: Reado
 
   add({ id: 'year', act: 'opening', coverage, data: { hours: m.hours, workWeeks: round1(m.hours / 40), linesAdded: m.linesAdded,
     linesDeleted: m.linesDeleted, importsExcluded: m.importsExcluded, agentShare, agentShareAgents: m.agentLinesAgents,
-    tokens: m.tokens, prompts: m.prompts },
+    tokens: m.tokens, prompts: m.prompts, commits: m.commits, activeDays: m.activeDays },
     narration: `${Math.round(m.hours)} hours with an agent, ${big(m.linesAdded)} lines shipped, ${big(m.tokens)} tokens.` },
     m.hours > 0 || m.linesAdded > 0 || m.tokens > 0);
   add({ id: 'ships', act: 'opening', data: { commits: m.commits, prs: m.prs, tags: m.tags },
@@ -68,6 +68,7 @@ export function buildReport(raw: Metrics, o: { scope?: Scope; revealWork?: Reado
   const hourly = Array.from({ length: 24 }, (_, h) => m.clock.reduce((a, row) => a + (row?.[h] ?? 0), 0));
   add({ id: 'archetype', act: 'close', coverage, data: { ...arch, hourly, nightShare: m.nightShare }, narration: arch ? `You are a ${arch.name}.` : '' }, !!arch);
   add({ id: 'share', act: 'close', data: { hours: m.hours, linesAdded: m.linesAdded, tokens: m.tokens, streak: m.streak?.days ?? 0,
+    commits: m.commits, activeDays: m.activeDays,
     topAgent: agents[0]?.[0] ?? null, archetype: arch?.name ?? null },
     narration: `That was your ${m.year}. Share it.` }, cards.length > 0 && cards[0].id === 'year');
 

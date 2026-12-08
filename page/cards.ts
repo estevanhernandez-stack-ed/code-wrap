@@ -86,12 +86,18 @@ export function projectMark(p: { id: string; name: string; tag?: string }, names
 }
 
 const BODY: Record<Card['id'], Body> = {
-  year: (d) => {
+  year: (d, _names, year) => {
     const share = d.agentShare != null ? ` · about <b>${pct(d.agentShare)}</b> written by an agent` : '';
     const stat = (i: number, num: string, tag: string, unit: string, sub: string) => `<div class="stat s${i}">
       <span class="idx">${two(i)}</span>
       <div class="stat-body"><div class="row"><span class="num">${num}</span><span class="tag">${tag}</span></div>
       <div class="unit">${unit}</div><div class="sub">${sub}</div></div></div>`;
+    // A year with no agent logs (git only) leads with what it has instead of two zeros.
+    if (!d.hours && !d.tokens) return `${title('Your year.')}<section class="stats">
+      ${stat(1, big(d.linesAdded), 'LOC', 'lines shipped', `<b>${big(d.linesDeleted)}</b> deleted`)}
+      ${stat(2, n(d.commits ?? 0), 'GIT', 'commits', 'in your repos')}
+      ${stat(3, n(d.activeDays ?? 0), 'DAYS', 'days with code', `of ${year === new Date().getFullYear() ? 'this' : 'the'} year`)}
+      </section>`;
     return `${title('Your year.')}<section class="stats">
       ${stat(1, n(Math.round(d.hours)), 'HRS', 'hours with an agent', `<b>${d.workWeeks}</b> work weeks`)}
       ${stat(2, big(d.linesAdded), 'LOC', 'lines shipped', `<b>${big(d.linesDeleted)}</b> deleted${share}`)}
@@ -274,9 +280,13 @@ const BODY: Record<Card['id'], Body> = {
 
   share: (d, _names, year) => `<h1 class="title">My <span class="kw">${year}</span><br>in code.</h1>
     <div class="recap slab">
-      <div><b>${n(Math.round(d.hours))}</b><span>hours</span></div>
+      ${!d.hours && !d.tokens
+        ? `<div><b>${n(d.commits ?? 0)}</b><span>commits</span></div>
       <div><b>${big(d.linesAdded)}</b><span>lines</span></div>
-      <div><b>${big(d.tokens)}</b><span>tokens</span></div>
+      <div><b>${n(d.activeDays ?? 0)}</b><span>days with code</span></div>`
+        : `<div><b>${n(Math.round(d.hours))}</b><span>hours</span></div>
+      <div><b>${big(d.linesAdded)}</b><span>lines</span></div>
+      <div><b>${big(d.tokens)}</b><span>tokens</span></div>`}
       <div><b>${n(d.streak)}</b><span>day streak</span></div>
     </div>
     ${d.archetype ? `<p class="badge"><span>${esc(d.archetype)}</span></p>` : ''}
@@ -312,7 +322,8 @@ export function sourcesLine(r: Pick<WrappedReport, 'sources'>): string {
     if (!cur) { by.set(name, { read, since: read ? s.since : undefined, status: s.status }); continue; }
     if (read && (!cur.read || (s.since && (!cur.since || s.since < cur.since)))) by.set(name, { read, since: s.since ?? cur.since, status: s.status });
   }
-  return [...by].map(([name, v]) => v.read ? (v.since ? `${name} since ${fmtSince(v.since)}` : name) : `${name}: ${STATUS[v.status] ?? v.status}`).join(DOT);
+  // A source that was not there says nothing about the year, so only read, failed and excluded sources are listed.
+  return [...by].filter(([, v]) => v.read || v.status !== 'not-found').map(([name, v]) => v.read ? (v.since ? `${name} since ${fmtSince(v.since)}` : name) : `${name}: ${STATUS[v.status] ?? v.status}`).join(DOT);
 }
 
 // A dot-separated list where each item stays on one line: a wrap lands between items, never inside a date,

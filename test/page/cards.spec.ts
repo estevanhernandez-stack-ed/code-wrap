@@ -240,3 +240,30 @@ test('personal scope says Personal; all and older scope-less reports show no lab
   await ready(page);
   await expect(page.locator('#stage .card .scope')).toHaveCount(0);
 });
+
+test('a git-only year leads with lines, commits and days, and lists only the sources it read', async ({ page }) => {
+  await page.route('**/wrapped.json', async (route) => {
+    const r = await (await route.fetch()).json();
+    const year = r.cards.find((c: any) => c.id === 'year');
+    const share = r.cards.find((c: any) => c.id === 'share');
+    Object.assign(year.data, { hours: 0, workWeeks: 0, tokens: 0, prompts: 0, agentShare: null, commits: 412, activeDays: 133 });
+    Object.assign(share.data, { hours: 0, tokens: 0, commits: 412, activeDays: 133, topAgent: null });
+    r.cards = [year, share];
+    r.sources = [{ name: 'claude', status: 'not-found', events: 0 }, { name: 'git', status: 'read', since: '2026-01-03', events: 412 }];
+    await route.fulfill({ json: r });
+  });
+  await withTheme(page, 'dark');
+  await page.goto('/');
+  await ready(page);
+  const yearCard = page.locator('#stage .card');
+  await expect(yearCard).toContainText('412');
+  await expect(yearCard).toContainText('commits');
+  await expect(yearCard).toContainText('days with code');
+  await expect(yearCard).not.toContainText('hours with an agent');
+  await page.click('#next');
+  const shareCard = page.locator('#stage .card');
+  await expect(shareCard).toContainText('days with code');
+  await expect(shareCard).not.toContainText('tokens');
+  await expect(shareCard).not.toContainText('not found');
+  await expect(shareCard).toContainText('git since Jan 3');
+});

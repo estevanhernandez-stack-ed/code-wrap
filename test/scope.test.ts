@@ -32,12 +32,13 @@ const onlyWork = (f: EventsFile): EventsFile => ({ ...f, events: f.events.filter
 it('--scope all is the same card data as before this task, apart from the scope field', () => {
   // The hash is of the crunch of the fixture, with generatedAt and scope removed. Re-pinned in Task 19a for the archetype
   // reason and stat text (9 PM to 4 AM window, short stat); no card number moved. Re-pinned when the streak card
-  // gained its active-day list (streak.active); without that field the hash is the old b7aade11...
+  // gained its active-day list (streak.active); without that field the hash is the old b7aade11... Re-pinned again
+  // when the year and share cards gained commits and activeDays (for git-only years); without them it is c7b545e8...
   const r = crunch(fixture, { out: join(home, 'all.json') });
   expect(r.scope).toBe('all');
   const { generatedAt: _g, scope: _s, ...rest } = r;
   expect(createHash('sha256').update(JSON.stringify(rest)).digest('hex'))
-    .toBe('c7b545e846b938d3d66aefad97909968f5569d787992531477c9c170bdde36ba');
+    .toBe('4e43f6661df2b3c2667bd672963ed5d905a939b74acb35979d93f95c893b50db');
   // an explicit all on a walled file is the same thing
   const w = crunch(write('w.json', walled()), { out: join(home, 'all2.json'), scope: 'all' });
   const { generatedAt: _g2, scope: _s2, ...rest2 } = w;

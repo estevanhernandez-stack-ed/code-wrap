@@ -9,7 +9,7 @@ describe('sourcesLine', () => {
       { name: 'sanduhr', status: 'not-found', events: 0 },
       { name: 'git', status: 'read', since: '2026-01-01', events: 2 },
     ] });
-    expect(line).toBe('Claude Code since Jan 2 · Codex since Mar 1 · Sanduhr vault: not found · git since Jan 1');
+    expect(line).toBe('Claude Code since Jan 2 · Codex since Mar 1 · git since Jan 1');   // not found is left off
   });
 
   it('merges several Claude Code folders into one item with the earliest date', () => {

@@ -1,22 +1,45 @@
 # Code-Wrap
 
-Your year in code, Wrapped style. It reads the agent logs, git history and usage records already on your machine, crunches them into a report, and plays it as story cards in a local page. You can export the cards as PNGs or as a video.
+Your year in code, Wrapped style. Code-Wrap reads the agent logs, git history and usage records already on your machine, then plays your year back as story cards in a local page: hours with your agents, lines shipped, your peak hour, your longest streak, your top projects. Export the cards as PNGs or a vertical video and share them.
 
-## Run it
+Nothing leaves your machine. Project names are hidden on anything you export unless you choose to show them.
 
+## Quick start
+
+You need [Node.js](https://nodejs.org) 20.11 or newer.
+
+1. Run it:
+
+   ```
+   npx code-wrap
+   ```
+
+2. Your browser opens on your year. Step through the cards with the arrow keys or the buttons.
+3. Press **Export**. Pick which project names to show (none, by default), then save the cards as PNGs or a video.
+
+It finds Claude Code, Codex, Antigravity, Gemini CLI and git on its own. No account, no key, no config.
+
+## Your data stays put
+
+- The page runs on `127.0.0.1` only. No upload, no telemetry, no account.
+- Every reader only reads. Your logs and repos are never changed.
+- Project names are masked in the files Code-Wrap writes, and hidden on exports until you tick them.
+- If you use the same machine for an employer, you can wall that work off completely. See [Employer work](#employer-work).
+- Two optional extras touch the network, and only when you set them up: the [narrated video](#narrated-video-and-what-leaves-the-machine) and [reach](#reach-store-installs-and-search-traffic).
+
+## Do this today for a fuller year
+
+Claude Code deletes transcripts after 30 days unless you tell it not to, so your first Wrapped may only see a month of Claude history. In `~/.claude/settings.json`:
+
+```json
+{ "cleanupPeriodDays": 3650 }
 ```
-npx code-wrap
-```
 
-From a clone:
+Git history always covers the whole year. More in [Why your year might look short](#why-your-year-might-look-short).
 
-```
-npm install && npm run build && node dist/cli.js
-```
+## Commands
 
-With no command it collects, crunches and opens the report in your browser for the current year. Pass `--year 2025` for another year. Node 20.11 or newer.
-
-Common moves:
+With no command, `code-wrap` collects, crunches and opens this year's report. Pass `--year 2025` for another year.
 
 ```
 code-wrap sources          # what it found, what each source holds, how far back it goes
@@ -26,12 +49,22 @@ code-wrap open wrapped-2026.json
 code-wrap --help
 ```
 
+From a clone instead of npm:
+
+```
+npm install && npm run build && node dist/cli.js
+```
+
+Everything below is for going further: more machines, employer work, store and search numbers, a narrated video.
+
 ## What it reads
 
 | Source | Where | Notes |
 |---|---|---|
 | Claude Code | `~/.claude/projects/**/*.jsonl`, plus `$CLAUDE_CONFIG_DIR` and any `configDirs` in config | Turns, tokens, edits |
+| Claude Code prompt history | `<config folder>/history.jsonl` | Prompt turns only, so days whose transcripts were deleted still count |
 | Codex | `~/.codex/sessions` (or `$CODEX_HOME`) | Turns and tokens |
+| Gemini CLI | `~/.gemini/tmp/*/chats` | Turns and tokens |
 | Antigravity | `~/.gemini/antigravity-cli` | Needs a Node with `node:sqlite` to map conversations to projects; without it the rest still works |
 | Git | Repos found under `roots` in config and `--root <dir>` (searched 3 levels deep), plus the folders your agents worked in | Commits by your emails, merge commits that name a PR, tags. Lockfiles, generated files and commits over 5,000 counted lines are left out of line counts |
 | Sanduhr vault | `%LOCALAPPDATA%\Sanduhr\vault` on Windows, `~/Library/Application Support/Sanduhr/vault` on macOS | Optional. Daily token usage that reaches back past what the agents kept |
@@ -188,7 +221,7 @@ Exports use the theme you are looking at. Cards are 1080 by 1920.
 
 Set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` before you start, and each card's narration line is sent to ElevenLabs to be spoken. A line holds stats only ("140 commits, 12 pull requests merged, 9 releases tagged."), never a project name. Nothing else is sent. Audio is cached in `~/.code-wrap/voice/`, so a second render needs no network.
 
-Without a key the narrated video is silent. This is the only network call the tool makes.
+Without a key the narrated video is silent.
 
 ## Fonts
 

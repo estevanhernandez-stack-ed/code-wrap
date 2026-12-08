@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { writeFileSync, mkdirSync, realpathSync, existsSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
@@ -79,13 +80,44 @@ const configFor = (v: CliValues): Config => {
   if (v['work-surface']) cfg.defaultTag = 'work';
   return cfg;
 };
+/** Where people usually keep repos, under the home folder. */
+export const COMMON_ROOTS = ['Projects', 'projects', 'code', 'Code', 'src', 'dev', 'Dev', 'repos', 'Repos', 'git', 'GitHub',
+  'Github', 'github', 'Documents/GitHub', 'source/repos', 'workspace', 'Developer', 'Sites'];
+/**
+ * The common repo folders that exist, searched only on a machine with no `roots` and no `homes` wall in config: a
+ * first run finds a person's repos with no setup, and a walled setup never picks up an employer repo it has not tagged.
+ * Case-insensitive file systems list the same folder twice (Projects, projects), so each is kept once.
+ */
+export function defaultRoots(cfg: Config, home = homedir()): string[] {
+  if (cfg.roots.length || Object.keys(cfg.homes ?? {}).length) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const r of COMMON_ROOTS) {
+    const p = join(home, r);
+    let real: string;
+    try { real = realpathSync.native(p); } catch { continue; }
+    const key = process.platform === 'win32' || process.platform === 'darwin' ? real.toLowerCase() : real;
+    if (!seen.has(key)) { seen.add(key); out.push(real); }
+  }
+  return out;
+}
 export const collectOpts = (v: CliValues) => {
   const cfg = configFor(v);
-  return { year: yearOf(v), tz: tzNow(), cfg, extraRoots: list(v.root),
+  return { year: yearOf(v), tz: tzNow(), cfg, extraRoots: [...list(v.root), ...defaultRoots(cfg)],
     extraConfigDirs: list(v['config-dir']), host: typeof v.host === 'string' ? v.host : undefined,
     keepNames: v['keep-names'] === true, keepWorkNames: v['keep-work-names'] === true, workNamesPath: workNamesPath(), namesPath: namesPath(), iconsPath: v['no-icons'] === true ? null : iconsPath(),
     decisionsFile: typeof v.decisions === 'string' ? v.decisions : cfg.decisionsFile };
 };
+
+/** What a first run with no activity says instead of opening an empty report. */
+export const nothingFound = (year: number) => [
+  `Nothing to show for ${year} yet.`,
+  "Code-Wrap looked for Claude Code, Codex, Antigravity and Gemini CLI logs, and for git repos in your agents' folders",
+  'and the usual places (~/Projects, ~/code, ~/src, ~/repos, ~/GitHub and others), and found no activity this year.',
+  'If your repos live somewhere else: code-wrap --root <folder>',
+  `For an earlier year: code-wrap --year ${year - 1}`,
+  'To see what each source found: code-wrap sources',
+].join('\n');
 
 commands.collect = async (_rest, v, print) => {
   const o = collectOpts(v);
@@ -323,6 +355,7 @@ commands.run = async (_rest, v, print) => {
   const o = collectOpts(v);
   const dir = join(dataHome(), String(o.year));
   const f = await collect(o);
+  if (!f.events.length && !list(v.with).length) { print(nothingFound(o.year)); return 1; }
   if (scope !== 'all' && f.wall !== true && !list(v.with).length) { print(WALL_MESSAGE); return 2; }   // before anything is written
   mkdirSync(dir, { recursive: true });
   const ev = join(dir, `events-${f.host}-${o.year}.json`);

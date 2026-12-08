@@ -58,6 +58,8 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   const untaggedHomes = discovered.filter((h) => !h.tagged).map((h) => basename(h.path));
   const wall = discovered.length > 0 && untaggedHomes.length === 0;
   await drain(readClaude(claude, o.year, o.tz, projects, statuses));
+  // With no Claude home at all, say so like every other source instead of leaving Claude Code off the list.
+  if (!claude.length) statuses.push({ name: 'claude', status: 'not-found', events: 0, badLines: 0 });
   await drain(readCodex(codex, o.year, o.tz, projects, statuses, (h) => homeTagFor(cfg, h)));
   await drain(readAntigravity(agy, o.year, o.tz, projects, statuses, agyTag));
   for (const r of discoverRepos([...cfg.roots, ...(o.extraRoots ?? [])])) projects.addRoot(r);
