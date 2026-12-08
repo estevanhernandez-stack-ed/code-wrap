@@ -71,18 +71,28 @@ export function openReview(r: WrappedReport, current = 0): Promise<ReviewResult 
   let pick: string | null = null;
 
   const listed = listedNames(r);
+  const showAll = document.getElementById('review-all') as HTMLInputElement;
+  (document.getElementById('review-all-row') as HTMLElement).hidden = listed.length < 2;
+  showAll.checked = false;
+  const sync = () => { showAll.checked = listed.length > 0 && revealed.size === listed.length; };
   list.replaceChildren(...listed.map((n) => {
     const li = document.createElement('li');
     const label = document.createElement('label');
     const box = document.createElement('input');
     box.type = 'checkbox';
-    box.onchange = () => { box.checked ? revealed.add(n) : revealed.delete(n); };
+    box.onchange = () => { box.checked ? revealed.add(n) : revealed.delete(n); sync(); };
     const text = document.createElement('span');
     text.textContent = n;
     label.append(box, ' ', text);
     li.append(label);
     return li;
   }));
+  // One tick shows or hides every name; hidden stays the default each time the review opens.
+  showAll.onchange = () => {
+    for (const box of list.querySelectorAll<HTMLInputElement>('input[type=checkbox]')) box.checked = showAll.checked;
+    revealed.clear();
+    if (showAll.checked) for (const n of listed) revealed.add(n);
+  };
   list.hidden = !listed.length;
   none.hidden = listed.length > 0;
 

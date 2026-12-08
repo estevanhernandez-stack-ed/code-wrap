@@ -41,15 +41,39 @@ test('exports hide project names unless revealed', async ({ page }) => {
   await page.goto('/');
   await page.click('#export');
   await expect(page.locator('#review')).toBeVisible();
-  const boxes = page.locator('#review input[type=checkbox]');
+  const boxes = page.locator('#review-names input[type=checkbox]');
   expect(await boxes.count()).toBeGreaterThan(0);
   for (const b of await boxes.all()) await expect(b).not.toBeChecked();
   const html = await page.evaluate(() => (window as any).__exportPreview('projects'));
   expect(html).toContain('Project A');
   expect(html).not.toContain('lighthouse');
-  await page.locator('#review input[type=checkbox]').first().check();
+  await page.locator('#review-names input[type=checkbox]').first().check();
   const revealed = await page.evaluate(() => (window as any).__exportPreview('projects'));
   expect(revealed).not.toContain('Project A');
+});
+
+test('Show all names reveals every listed name in one tick, unticks back to hidden, and starts off each time', async ({ page }) => {
+  await withTheme(page, 'dark');
+  await page.goto('/');
+  await ready(page);
+  await page.click('#export');
+  const all = page.locator('#review-all');
+  await expect(all).toBeVisible();
+  await expect(all).not.toBeChecked();
+  const names = page.locator('#review-names input[type=checkbox]');
+  await all.check();
+  for (const b of await names.all()) await expect(b).toBeChecked();
+  expect(await preview(page, 'projects')).not.toMatch(/Project [A-Z]/);
+  await names.first().uncheck();
+  await expect(all).not.toBeChecked();      // no longer every name
+  await names.first().check();
+  await expect(all).toBeChecked();
+  await all.uncheck();
+  for (const b of await names.all()) await expect(b).not.toBeChecked();
+  expect(await preview(page, 'projects')).toContain('Project A');
+  await page.click('#review-cancel');
+  await page.click('#export');
+  await expect(all).not.toBeChecked();
 });
 
 test('export all downloads a zip with one PNG per card, each 1080x1920', async ({ page }) => {
@@ -245,11 +269,11 @@ test('a work report with an unmasked work name lists it and hides it by default'
   await ready(page);
   await page.click('#export');
   await expect(page.locator('#review ul li')).toHaveText(['Quarry Ledger']);
-  await expect(page.locator('#review input[type=checkbox]')).not.toBeChecked();
+  await expect(page.locator('#review-names input[type=checkbox]')).not.toBeChecked();
   const hidden = await preview(page, 'projects');
   expect(hidden).toContain('Project A<');
   expect(hidden).not.toContain('Quarry Ledger');
   expect(hidden).toContain('a work project');
-  await page.locator('#review input[type=checkbox]').check();
+  await page.locator('#review-names input[type=checkbox]').check();
   expect(await preview(page, 'projects')).toContain('Quarry Ledger');
 });
