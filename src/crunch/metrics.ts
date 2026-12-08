@@ -49,6 +49,8 @@ export function computeMetrics(f: EventsFile, tz: string): Metrics {
     if (!streak || len > streak.days) streak = { days: len, start: sorted[i], end: sorted[j] };
     i = j + 1;
   }
+  // Every active day in the months the streak card draws, so it can show active days outside the run too.
+  if (streak) { const from = streak.start.slice(0, 7); const to = streak.end; streak.active = sorted.filter((d) => d.slice(0, 7) >= from && d <= to); }
 
   // Clock
   const byWH = minutesBy(all, tz, (p) => `${p.weekday}:${p.hour}`);

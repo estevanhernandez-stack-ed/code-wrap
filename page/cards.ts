@@ -141,13 +141,15 @@ const BODY: Record<Card['id'], Body> = {
     for (let y = s.getUTCFullYear(), m = s.getUTCMonth(); y < e.getUTCFullYear() || (y === e.getUTCFullYear() && m <= e.getUTCMonth()); m = (m + 1) % 12, y += m === 0 ? 1 : 0)
       months.push({ y, m });
     const shown = months.slice(-12);
+    // Bright: the streak. Soft: an active day outside it. Dark: a day with nothing. Older reports lack the list.
+    const active = new Set((d.active ?? []) as string[]);
     const cols = shown.length <= 2 ? shown.length : shown.length <= 6 ? 3 : 4;
     const grid = shown.map(({ y, m }) => {
       const lead = new Date(Date.UTC(y, m, 1)).getUTCDay();
       const dim = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
       const cells = Array.from({ length: lead }, () => '<i class="pad"></i>').join('') + Array.from({ length: dim }, (_, i) => {
         const iso = `${y}-${two(m + 1)}-${two(i + 1)}`;
-        return `<i class="${iso >= d.start && iso <= d.end ? 'on' : ''}"></i>`;
+        return `<i class="${iso >= d.start && iso <= d.end ? 'on' : active.has(iso) ? 'act' : ''}"></i>`;
       }).join('');
       return `<div class="month"><span class="month-name">${MONTHS[m].slice(0, 3).toUpperCase()}</span><div class="days">${cells}</div></div>`;
     }).join('');

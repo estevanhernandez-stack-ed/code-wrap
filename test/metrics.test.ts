@@ -24,6 +24,13 @@ const f: EventsFile = { version: 1, host: 'x', year: 2026, generatedAt: '2026-12
             { name: 'codex', status: 'read', events: 2, badLines: 0, earliest: '2026-03-08T10:00:00.000Z' },
             { name: 'git', status: 'read', events: 3, badLines: 0, earliest: '2026-03-09T12:00:00.000Z' }] };
 
+it('lists active days outside the streak in its months, and none after it', () => {
+  const t = (at: string) => ({ kind: 'commit' as const, sha: at, at, project: { id: 'p', name: 'p', tag: 'personal' as const }, added: 1, deleted: 0, excludedAsImport: false, files: 1 });
+  const g = { ...f, events: ['2026-02-27', '2026-03-02', '2026-03-05', '2026-03-06', '2026-03-07', '2026-03-20'].map((d) => t(`${d}T12:00:00.000Z`)) };
+  const m = computeMetrics(g, 'UTC');
+  expect(m.streak).toEqual({ days: 3, start: '2026-03-05', end: '2026-03-07', active: ['2026-03-02', '2026-03-05', '2026-03-06', '2026-03-07'] });
+});
+
 it('computes the headline numbers', () => {
   const m = computeMetrics(f, 'UTC');
   expect(m.hours).toBe(1.3);                     // 60 min + 20 min = 80 min = 1.33 h
@@ -34,7 +41,7 @@ it('computes the headline numbers', () => {
   expect(m.prompts).toBe(1);
   expect(m.commits).toBe(2);
   expect(m.tags).toBe(1);
-  expect(m.streak).toEqual({ days: 3, start: '2026-03-07', end: '2026-03-09' });
+  expect(m.streak).toEqual({ days: 3, start: '2026-03-07', end: '2026-03-09', active: ['2026-03-07', '2026-03-08', '2026-03-09'] });
   expect(m.busiestDay?.day).toBe('2026-03-07');
   expect(m.busiestDay?.topProject?.name).toBe('alpha');
   expect(m.peakHour).toBe(22);

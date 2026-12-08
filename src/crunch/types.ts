@@ -14,7 +14,7 @@ export interface Metrics {
   clock: number[][];                  // [weekday 0-6][hour 0-23] minutes
   peakHour: number; nightShare: number; weekendShare: number;
   busiestDay: { day: string; hours: number; commits: number; topProject: NamedProject | null } | null;
-  streak: { days: number; start: string; end: string } | null;
+  streak: { days: number; start: string; end: string; active?: string[] } | null;   // active: every active day in the streak's months
   agentHours: Partial<Record<AgentId, number>>;
   modelTokens: Record<string, number>;
   projects: { project: NamedProject; hours: number }[];            // sorted desc
