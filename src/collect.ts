@@ -15,6 +15,7 @@ import { WORK_NAME } from './types.js';
 import { pseudonym, maskTagName } from './pseudonym.js';
 import { writeNameMap, writeIconMap, writeIdMap } from './names.js';
 import { findIcon } from './icons.js';
+import type { OnProgress } from './progress.js';
 
 export interface CollectOptions {
   year: number; tz: string; cfg: Config; extraRoots?: string[]; extraConfigDirs?: string[]; host?: string;
@@ -22,6 +23,7 @@ export interface CollectOptions {
   keepNames?: boolean;            // CLI --keep-names: keep personal names in the file
   onStats?: (s: { defaulted: number; defaultTag: Tag }) => void;  // counts of untagged projects, no names
   onUntagged?: (names: string[]) => void;   // the untagged projects by name: local use only, never written
+  onProgress?: OnProgress;        // what is being read, with counts and no names
   onWall?: (s: { wall: boolean; untaggedHomes: string[]; keepWorkNames: boolean }) => void;  // tenant wall status; homes by last path segment only
   keepWorkNames?: boolean;        // CLI --keep-work-names (or cfg.keepWorkNames): real work names go to the local work-names map
   workNamesPath?: string | null;  // where the local id -> real work name map goes; unset or null = do not write
@@ -39,6 +41,7 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
   const projects = new ProjectResolver(cfg);
   const statuses: SourceStatus[] = [];
   const events: Event[] = [];
+  const step: OnProgress = (...a) => o.onProgress?.(...a);
   const drain = async (g: AsyncGenerator<Event>) => { for await (const e of g) events.push(e); };
   // The tenant wall: a home tagged in config `homes` gives every project seen from it that tag, explicitly.
   const claude = (o.homes?.claude ?? claudeDirs(cfg)).map((d): ClaudeDir => {
@@ -58,14 +61,19 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
     ...(gem ? [{ path: dirname(gem), tagged: gemTag !== undefined }] : [])];
   const untaggedHomes = discovered.filter((h) => !h.tagged).map((h) => basename(h.path));
   const wall = discovered.length > 0 && untaggedHomes.length === 0;
-  await drain(readClaude(claude, o.year, o.tz, projects, statuses));
+  step('Reading Claude Code');
+  await drain(readClaude(claude, o.year, o.tz, projects, statuses, (i, n) => step('Reading Claude Code', i, n, 'transcripts')));
   // With no Claude home at all, say so like every other source instead of leaving Claude Code off the list.
   if (!claude.length) statuses.push({ name: 'claude', status: 'not-found', events: 0, badLines: 0 });
+  step('Reading Codex');
   await drain(readCodex(codex, o.year, o.tz, projects, statuses, (h) => homeTagFor(cfg, h)));
+  step('Reading Antigravity');
   await drain(readAntigravity(agy, o.year, o.tz, projects, statuses, agyTag));
+  step('Looking for git repos');
   for (const r of discoverRepos([...cfg.roots, ...(o.extraRoots ?? [])])) projects.addRoot(r);
   const emails = cfg.emails.length ? cfg.emails : defaultEmails();
-  await drain(readGit(projects.repoRoots(), emails, o.year, o.tz, projects, statuses));
+  await drain(readGit(projects.repoRoots(), emails, o.year, o.tz, projects, statuses,
+    (s, i, n) => step(s === 'branches' ? 'Checking git branches' : 'Reading git', i, n, 'repos')));
   // Prompt history fills only where transcripts are silent: before each home's earliest transcript, in sessions
   // no transcript was read for.
   const cover = { sessions: new Set<string>(), from: new Map<string, string>() };
@@ -74,8 +82,10 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
     const earliest = statuses.find((s) => s.name === `claude:${d.label}`)?.earliest;
     if (earliest) cover.from.set(d.path, earliest);
   }
+  step('Reading prompt history');
   await drain(readClaudeHistory(claude, o.year, o.tz, projects, statuses, cover));
   // After git discovery, so a chat folder named by the hash of its project path can be matched to a repo root.
+  step('Reading Gemini CLI');
   await drain(readGeminiCli(gem, o.year, o.tz, projects, statuses, gemTag, projects.repoRoots()));
   // Vault roots are attributed to the homes found here plus every home named in config `homes`, so an excluded home
   // that was not found as an agent home still walls its root. The paths are compared locally and never written.
@@ -85,7 +95,9 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
     ...Object.entries(cfg.homes ?? {}).map(([p, tag]): VaultHome => ({ agent: 'claude', path: p, tag }))];
   const extra = o.extraReaders ?? [({ year, statuses }) => readSanduhr(sanduhrVault(), year, statuses, vaultHomes),
     ({ year, tz, statuses }) => readDecisions(o.decisionsFile, year, tz, cfg, statuses)];
+  step('Reading other sources');
   for (const r of extra) await drain(r({ year: o.year, tz: o.tz, projects, statuses }));
+  step('Applying tags and masking names');
   // A project is one tag everywhere: the strongest any of its events carries. This is what makes a project
   // touched from a work home work in every event, including those read from a personal home or from git.
   // A folder or repo tag set in config beats that: it is the owner's word on the project, so a personal repo

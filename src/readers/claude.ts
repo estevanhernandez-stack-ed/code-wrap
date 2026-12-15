@@ -63,7 +63,11 @@ function isPrompt(d: Record<string, unknown>): boolean {
 }
 
 export async function* readClaude(dirs: ClaudeDir[], year: number, tz: string, projects: ProjectResolver,
-  statuses: SourceStatus[]): AsyncGenerator<Event> {
+  statuses: SourceStatus[], progress?: (done: number, total: number) => void): AsyncGenerator<Event> {
+  // Listed first, so the count has a total.
+  const filesOf = new Map(dirs.map((d) => [d, d.tag === 'excluded' ? [] : [...walk(join(d.path, 'projects'))]]));
+  const total = [...filesOf.values()].reduce((a, f) => a + f.length, 0);
+  let reading = 0;
   for (const dir of dirs) {
     const status: SourceStatus = { name: `claude:${dir.label}`, status: 'read', events: 0, badLines: 0 };
     statuses.push(status);
@@ -73,7 +77,8 @@ export async function* readClaude(dirs: ClaudeDir[], year: number, tz: string, p
     const counter = { bad: 0 };
     let readable = 0;
     let failure: string | undefined;
-    for (const file of walk(join(dir.path, 'projects'))) {
+    for (const file of filesOf.get(dir)!) {
+      progress?.(++reading, total);
       try {
         for await (const d of readJsonl(file, counter)) {
           const type = str(d, 'type');

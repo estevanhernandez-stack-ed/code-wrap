@@ -74,6 +74,8 @@ Everything below is for going further: more machines, employer work, store and s
 
 Hours are hours an agent was running, by the clock: two agents at once count once. They are not your hours at the keyboard.
 
+A big year can take a few minutes to read. A line in your terminal shows what is being read and how far along it is, and the run says how long it took when it is done.
+
 ### Where a first run looks
 
 With no `roots` and no `homes` in config, Code-Wrap searches these folders under your home folder for git repos, if they exist: `Projects`, `code`, `src`, `dev`, `repos`, `git`, `GitHub`, `Documents/GitHub`, `source/repos`, `workspace`, `Developer` and `Sites`. Set `roots` to choose your own.

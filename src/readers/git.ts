@@ -95,7 +95,7 @@ function ownership(repo: string, mine: Set<string>) {
 }
 
 export async function* readGit(repos: string[], emails: string[], year: number, tz: string, projects: ProjectResolver,
-  statuses: SourceStatus[]): AsyncGenerator<Event> {
+  statuses: SourceStatus[], progress?: (step: 'branches' | 'log', done: number, total: number) => void): AsyncGenerator<Event> {
   const status: SourceStatus = { name: 'git', status: repos.length ? 'read' : 'not-found', events: 0, badLines: 0 };
   statuses.push(status);
   const mine = new Set(emails.map((e) => e.toLowerCase()));
@@ -111,11 +111,13 @@ export async function* readGit(repos: string[], emails: string[], year: number, 
   };
   // Over every repo first: a commit on one clone's stale branch may be on the default branch of another.
   const onDefault = new Set<string>();
-  for (const repo of repos) {
+  for (const [i, repo] of repos.entries()) {
+    progress?.('branches', i + 1, repos.length);
     if (projects.resolve(repo).tag === 'excluded') continue;
     try { for (const sha of defaultBranch(repo, since)) onDefault.add(sha); } catch { /* reported below */ }
   }
-  for (const repo of repos) {
+  for (const [i, repo] of repos.entries()) {
+    progress?.('log', i + 1, repos.length);
     const project = projects.resolve(repo);
     if (project.tag === 'excluded') continue;
     let raw: string;

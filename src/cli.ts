@@ -15,7 +15,8 @@ import { loadConfig, ConfigError, dataHome, type Config } from './config.js';
 import { readDecisionTitles } from './readers/decisions.js';
 import { namesPath, iconsPath, workNamesPath, readNameMap, readIconMap } from './names.js';
 import { iconDataUrl, insideRoot } from './icons.js';
-import { collect } from './collect.js';
+import { collect, type CollectOptions } from './collect.js';
+import { progressLine, took } from './progress.js';
 import { mergeEvents, loadEventsFiles } from './merge.js';
 import { serve } from './serve.js';
 import { videoHandler } from './video-ffmpeg.js';
@@ -126,16 +127,23 @@ const untaggedNote = (s: { defaulted: number; defaultTag: string }, print: Print
   print(`${s.defaulted} ${s.defaulted === 1 ? 'project has' : 'projects have'} no tag, so ${s.defaulted === 1 ? 'it counts' : 'they count'} as personal and can show by name. Any employer work in there? List them with: npx @626labs/code-wrap sources --untagged${roots.map((r) => ` --root "${r}"`).join('')}`);
 };
 
+/** collect with the progress line on, cleared before anything else is printed, also when it throws. */
+const collectLive = async (o: CollectOptions, line = progressLine()) => {
+  try { return await collect({ ...o, onProgress: line.on }); } finally { line.clear(); }
+};
+
 commands.collect = async (_rest, v, print) => {
   let stats = { defaulted: 0, defaultTag: 'personal' as string };
   const o = { ...collectOpts(v), onStats: (s: typeof stats) => { stats = s; } };
-  const f = await collect(o);
+  const line = progressLine();
+  const f = await collectLive(o, line);
   const out = (v.out as string) ?? `events-${f.host}-${f.year}.json`;
   writeFileSync(out, JSON.stringify(f));
   // The same rule collect masks by: --keep-names or maskNames false keeps real personal names in the file.
   print(o.keepNames || o.cfg.maskNames === false
     ? `Wrote ${out}: ${f.events.length} events. Personal project names are not masked: this file holds your real personal project names. Work names stay masked. Move it with care and keep it to yourself. Change the machine label with --host.`
     : `Wrote ${out}: ${f.events.length} events. Project names are masked; real names stay in ~/.code-wrap/names.json. It still holds times; keep it to yourself. Change the machine label with --host.`);
+  print(`Took ${took(line.elapsed())}.`);
   untaggedNote(stats, print, list(v.root));
   return 0;
 };
@@ -293,7 +301,7 @@ commands.sources = async (_rest, v, print) => {
   let wall = { wall: false, untaggedHomes: [] as string[], keepWorkNames: false };
   let untagged: string[] = [];
   const opts = collectOpts(v);
-  const f = await collect({ ...opts, namesPath: null, workNamesPath: null, iconsPath: null, onStats: (s) => { stats = s; }, onWall: (w) => { wall = w; }, onUntagged: (n) => { untagged = n; } });
+  const f = await collectLive({ ...opts, namesPath: null, workNamesPath: null, iconsPath: null, onStats: (s) => { stats = s; }, onWall: (w) => { wall = w; }, onUntagged: (n) => { untagged = n; } });
   for (const s of f.sources)
     print(`${s.name.padEnd(28)} ${s.status.padEnd(10)} ${String(s.events).padStart(8)} events  since ${s.earliest?.slice(0, 10) ?? '-'}${s.badLines ? `  (${s.badLines} unreadable lines)` : ''}${vaultSkips(s)}`);
   if (stats.defaulted) print(`${stats.defaulted} projects have no tag and count as ${stats.defaultTag}. Tag them in config.json, or run collect with --work-surface on a work machine.${v.untagged ? '' : ' List them with --untagged.'}`);
@@ -371,7 +379,8 @@ commands.run = async (_rest, v, print) => {
   let stats = { defaulted: 0, defaultTag: 'personal' as string };
   const o = { ...collectOpts(v), onStats: (s: typeof stats) => { stats = s; } };
   const dir = join(dataHome(), String(o.year));
-  const f = await collect(o);
+  const line = progressLine();
+  const f = await collectLive(o, line);
   if (!f.events.length && !list(v.with).length) { print(nothingFound(o.year)); return 1; }
   if (scope !== 'all' && f.wall !== true && !list(v.with).length) { print(WALL_MESSAGE); return 2; }   // before anything is written
   mkdirSync(dir, { recursive: true });
@@ -379,14 +388,17 @@ commands.run = async (_rest, v, print) => {
   writeFileSync(ev, JSON.stringify(f));
   for (const s of f.sources) print(`  ${s.name}: ${s.status}${s.earliest ? `, since ${s.earliest.slice(0, 10)}` : ''}`);
   let done: ReturnType<typeof crunchCore>;
+  line.on('Building the report');
   try {
     done = crunchCore([ev, ...list(v.with)], { out: join(dir, reportName(o.year, scope)), scope,
       tz: typeof v.tz === 'string' ? v.tz : o.tz, namesPaths: [namesPath(), ...list(v.names)],
       workNamesPaths: [workNamesPath(), ...list(v['work-names'])],
       decisionsPath: o.decisionsFile, cfg: o.cfg, iconsPath: o.iconsPath, reachPath: typeof v.reach === 'string' ? v.reach : undefined });
-  } catch (e) { if (e instanceof WallError) { print(e.message); return 2; } throw e; }
+  } catch (e) { line.clear(); if (e instanceof WallError) { print(e.message); return 2; } throw e; }
+  line.clear();
   earlyYearHint(v, o.year, print);
   print(`Wrote ${done.path}`);
+  print(`Took ${took(line.elapsed())}.`);
   if (done.realNames) print(REAL_NAMES);
   untaggedNote(stats, print, list(v.root));
   return openReport(done.path, v, print);
