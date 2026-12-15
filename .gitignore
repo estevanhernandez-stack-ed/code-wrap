@@ -17,3 +17,5 @@ test-results/
 playwright-report/
 # Session notes stay local
 docs/session-wraps/
+# Review board runs hold real cards and traffic
+docs/review-board/runs/
