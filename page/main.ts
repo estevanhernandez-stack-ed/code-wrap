@@ -3,6 +3,7 @@ import { renderCard, fitCard, sourcesLine, type NameMap } from './cards.js';
 import { openReview, loadCaps, listedNames, nameMap } from './review.js';
 import { exportAll, exportOne, exportNarrated, download } from './export.js';
 import { recordVideo, videoSeconds } from './video.js';
+import { autoFrom, runAuto } from './auto.js';
 
 export { sourcesLine };
 export let names: NameMap = (s) => s;
@@ -145,6 +146,8 @@ async function start() {
     const r = (await res.json()) as WrappedReport;
     (window as unknown as { __report: WrappedReport }).__report = r;
     if (!r.cards?.length) { stage.innerHTML = '<p class="notice">No cards yet: the report has no data for this year.</p>'; return; }
+    const auto = autoFrom(location.hash);
+    if (auto) { await runAuto(r, auto); return; }
     await preroll();
     await loadCaps();
     startPlayer(r, stage);

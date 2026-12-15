@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { writeFileSync, mkdirSync, realpathSync, existsSync } from 'node:fs';
+import { writeFileSync, readFileSync, mkdirSync, realpathSync, existsSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import type { Event, EventsFile, SourceStatus } from './types.js';
@@ -17,6 +17,8 @@ import { namesPath, iconsPath, workNamesPath, readNameMap, readIconMap } from '.
 import { iconDataUrl, insideRoot } from './icons.js';
 import { collect, type CollectOptions } from './collect.js';
 import { progressLine, took } from './progress.js';
+import { exportReport, ExportError } from './export.js';
+import { findBrowser } from './browser.js';
 import { mergeEvents, loadEventsFiles } from './merge.js';
 import { serve } from './serve.js';
 import { videoHandler } from './video-ffmpeg.js';
@@ -33,6 +35,7 @@ Commands:
   merge <files|dirs...>  merge events files (or folders of them) into one
   crunch <files|dirs...>  write wrapped-<year>.json from events files (or folders)
   open <file>       serve and open the page for an existing report
+  export <file>     save the cards as PNGs and a video, with nobody at the screen (needs Chrome or Edge)
   sources           list the sources found and their tags
   reach             write reach-<year>.json: Store installs and Search Console traffic (this machine's credentials)
 
@@ -40,7 +43,7 @@ Options:
   --year <n>        year to report (default: this year)
   --root <dir>      extra folder to search for git repos (repeatable)
   --config-dir <d>  extra Claude Code config folder (repeatable)
-  --out <file>      output file
+  --out <file>      output file (export: output folder)
   --names <file>    crunch: names map from another machine (repeatable)
   --no-icons        crunch, run: no project icons on the cards (default: icons from the project's own repo, real names only)
   --tz <zone>       crunch: time zone (default: this machine's)
@@ -56,6 +59,10 @@ Options:
   --decisions <f>   626 dashboard decisions export (JSON)
   --reach <file>    crunch, run: add the reach card from a reach file
   --site <url>      reach: Search Console property to read (repeatable; default every verified one)
+  --theme <t>       export: dark (default) or light
+  --show-names      export: show real project names (default: hidden)
+  --no-video        export: cards only
+  --browser <path>  export: the browser to use (default: the Chrome or Edge installed here)
   --untagged        sources: list by name the projects that have no tag
   --help`;
 
@@ -373,6 +380,37 @@ commands.open = async (rest, v, print) => {
   if (!existsSync(rest[0])) { print(`No report at ${rest[0]}. Run crunch first, or pass the path to a wrapped-<year>.json.`); return 2; }
   return openReport(rest[0], v, print);
 };
+commands.export = async (rest, v, print) => {
+  if (!rest[0]) { print('export needs a report file'); return 2; }
+  if (!existsSync(rest[0])) { print(`No report at ${rest[0]}. Run crunch first, or pass the path to a wrapped-<year>.json.`); return 2; }
+  const theme = v.theme ?? 'dark';
+  if (theme !== 'dark' && theme !== 'light') { print('--theme must be dark or light'); return 2; }
+  let report: WrappedReport;
+  try { report = JSON.parse(readFileSync(rest[0], 'utf8')); } catch { print(`${rest[0]} is not a report. Pass a wrapped-<year>.json.`); return 2; }
+  if (!Array.isArray(report?.cards) || !Number.isInteger(report.year)) { print(`${rest[0]} is not a report. Pass a wrapped-<year>.json.`); return 2; }
+  if (!report.cards.length) { print('No cards yet: the report has no data for this year.'); return 1; }
+  const browser = typeof v.browser === 'string' ? v.browser : findBrowser();
+  if (!browser || !existsSync(browser)) {
+    print(browser ? `No browser at ${browser}.` : 'export needs Chrome or Edge, and neither was found. Pass its path with --browser, or use Export on the page: code-wrap open <file>');
+    return 2;
+  }
+  const showNames = v['show-names'] === true;
+  const line = progressLine();
+  try {
+    const x = await exportReport({ reportPath: rest[0], pageDir: pageDir(), outDir: typeof v.out === 'string' ? v.out : `code-wrap-${report.year}`,
+      year: report.year, browser, theme, showNames, video: v['no-video'] !== true, onStep: (s) => line.on(s) });
+    line.clear();
+    print(`Wrote ${x.cards} ${x.cards === 1 ? 'card' : 'cards'} to ${x.cardsDir}`);
+    if (x.video) print(`Wrote ${x.video}`);
+    print(showNames ? 'Real project names show on them. Look before you share.' : 'Project names are hidden on them. Add --show-names to show them.');
+    print(`Took ${took(line.elapsed())}.`);
+    return 0;
+  } catch (e) {
+    line.clear();
+    if (e instanceof ExportError) { print(e.message); return 1; }
+    throw e;
+  }
+};
 commands.run = async (_rest, v, print) => {
   const scope = scopeOf(v);
   if (!scope) { print(BAD_SCOPE); return 2; }
@@ -410,7 +448,7 @@ export async function main(argv: string[], print: Print = console.log): Promise<
     options: {
       year: { type: 'string' }, root: { type: 'string', multiple: true },
       'config-dir': { type: 'string', multiple: true }, out: { type: 'string' },
-      decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'keep-work-names': { type: 'boolean' }, scope: { type: 'string' }, 'work-names': { type: 'string', multiple: true }, 'work-surface': { type: 'boolean' }, 'no-icons': { type: 'boolean' }, untagged: { type: 'boolean' }, 'debug-archetypes': { type: 'boolean' }, help: { type: 'boolean' },
+      decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'keep-work-names': { type: 'boolean' }, scope: { type: 'string' }, 'work-names': { type: 'string', multiple: true }, 'work-surface': { type: 'boolean' }, 'no-icons': { type: 'boolean' }, untagged: { type: 'boolean' }, theme: { type: 'string' }, 'show-names': { type: 'boolean' }, 'no-video': { type: 'boolean' }, browser: { type: 'string' }, 'debug-archetypes': { type: 'boolean' }, help: { type: 'boolean' },
       names: { type: 'string', multiple: true }, tz: { type: 'string' },
       port: { type: 'string' }, 'no-browser': { type: 'boolean' }, with: { type: 'string', multiple: true },
       reach: { type: 'string' }, site: { type: 'string', multiple: true },

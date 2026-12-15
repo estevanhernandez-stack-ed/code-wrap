@@ -89,7 +89,7 @@ export const isCardPng = (b: Uint8Array): boolean => {
 class BadUpload extends Error {}
 
 /** The upload as ordered { cardId, png }. Throws BadUpload for anything but NN-<cardId>.png entries at card size. */
-function readUpload(body: Buffer): { cardId: string; png: Buffer }[] {
+export function readUpload(body: Buffer): { nn: string; cardId: string; png: Buffer }[] {
   let n = 0;
   let files: Record<string, Uint8Array>;
   try {

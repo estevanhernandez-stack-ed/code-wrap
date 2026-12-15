@@ -55,7 +55,7 @@ export function videoOrder(r: WrappedReport): WrappedReport {
 }
 
 /** Every reviewed card as NN-<cardId>.png in one zip: names already mapped, icons and the pick applied. */
-async function zipCards(x: ReviewResult): Promise<Blob> {
+export async function zipCards(x: ReviewResult): Promise<Blob> {
   const r = x.report;
   const files: Record<string, Uint8Array> = {};
   for (const [i, c] of r.cards.entries())

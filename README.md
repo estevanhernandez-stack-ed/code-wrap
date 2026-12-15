@@ -46,6 +46,7 @@ code-wrap sources          # what it found, what each source holds, how far back
 code-wrap collect          # write this machine's events file
 code-wrap crunch events-laptop-2026.json
 code-wrap open wrapped-2026.json
+code-wrap export wrapped-2026.json   # cards and video, with nobody at the screen
 code-wrap --help
 ```
 
@@ -232,6 +233,19 @@ In the page, Export opens "Before you share", a review of what is about to leave
 - With ffmpeg and ffprobe on your PATH and an ElevenLabs voice set, there is also a narrated video.
 
 Exports use the theme you are looking at. Cards are 1080 by 1920.
+
+### Export without the page
+
+```
+code-wrap export wrapped-2026.json
+```
+
+This saves every card as a PNG and the video as an mp4, with nobody at the screen. Use it in a scheduled job. It needs Chrome or Edge on the machine and runs it hidden, in a throwaway profile, so it never touches your tabs or logins.
+
+- Files go to `code-wrap-<year>` in the current folder. Choose another with `--out <folder>`. Cards from an earlier export in that folder are replaced.
+- Project names are hidden. `--show-names` shows all of them, so look at the cards before you share them. Decision titles are never shown.
+- `--theme light` uses the light look. `--no-video` saves cards only. `--browser <path>` uses another browser.
+- It exits with 0 only when every file was saved.
 
 ### Narrated video, and what leaves the machine
 
