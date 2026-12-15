@@ -1,6 +1,6 @@
 import type { WrappedReport } from '../src/crunch/types.js';
 import { renderCard, fitCard, sourcesLine, type NameMap } from './cards.js';
-import { openReview, loadCaps } from './review.js';
+import { openReview, loadCaps, listedNames, nameMap } from './review.js';
 import { exportAll, exportOne, exportNarrated, download } from './export.js';
 import { recordVideo, videoSeconds } from './video.js';
 
@@ -10,6 +10,7 @@ export function setNames(m: NameMap) { names = m; }
 
 export type Theme = 'dark' | 'light';
 export const THEME_KEY = 'code-wrap-theme';
+const HIDE_KEY = 'code-wrap-hide-names';
 const root = document.documentElement;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -36,11 +37,17 @@ const fitStage = () => {
 export function startPlayer(r: WrappedReport, stage: HTMLElement) {
   let i = 0;
   const total = r.cards.length;
-  const sources = sourcesLine(r);
+  // Names on screen: shown, or the aliases an export uses, for a shared screen or someone at your shoulder. The pick sticks.
+  let hidden = false;
+  try { hidden = localStorage.getItem(HIDE_KEY) === '1'; } catch { /* private mode */ }
+  const aliases = nameMap(r, new Set());
+  const namesBtn = $<HTMLButtonElement>('names');
+  namesBtn.hidden = !listedNames(r).length;
   const show = () => {
     const frame = document.createElement('div');
     frame.className = 'frame';
-    const card = renderCard(r.cards[i], names, r.year, sources, { index: i, total }, r.projectIcons ?? {}, r.scope);
+    const card = renderCard(r.cards[i], hidden ? aliases : names, r.year, { index: i, total }, hidden ? {} : r.projectIcons ?? {}, r.scope);
+    namesBtn.textContent = hidden ? 'Show names' : 'Hide names';
     frame.append(card);
     stage.replaceChildren(frame);
     void document.fonts.ready.then(() => fitCard(card));
@@ -50,6 +57,11 @@ export function startPlayer(r: WrappedReport, stage: HTMLElement) {
   };
   $('prev').onclick = () => { i = Math.max(0, i - 1); show(); };
   $('next').onclick = () => { i = Math.min(total - 1, i + 1); show(); };
+  namesBtn.onclick = () => {
+    hidden = !hidden;
+    try { localStorage.setItem(HIDE_KEY, hidden ? '1' : '0'); } catch { /* the pick lasts this visit */ }
+    show();
+  };
   $('theme').onclick = () => {
     setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
     const card = stage.querySelector<HTMLElement>('.card');   // the two looks lay out differently: fit again

@@ -34,11 +34,13 @@ it('--scope all is the same card data as before this task, apart from the scope 
   // reason and stat text (9 PM to 4 AM window, short stat); no card number moved. Re-pinned when the streak card
   // gained its active-day list (streak.active); without that field the hash is the old b7aade11... Re-pinned again
   // when the year and share cards gained commits and activeDays (for git-only years); without them it is c7b545e8...
+  // Re-pinned for 0.2.0: compared field by field with 0.1.1, only wording, novels, model grouping, the dropped agent share and
+  // the archetype figure moved.
   const r = crunch(fixture, { out: join(home, 'all.json') });
   expect(r.scope).toBe('all');
   const { generatedAt: _g, scope: _s, ...rest } = r;
   expect(createHash('sha256').update(JSON.stringify(rest)).digest('hex'))
-    .toBe('4e43f6661df2b3c2667bd672963ed5d905a939b74acb35979d93f95c893b50db');
+    .toBe('277db7161a038f86166a29f693c78217e21c3e0f5dbfeb7f3d2fa3450ccd4c8e');
   // an explicit all on a walled file is the same thing
   const w = crunch(write('w.json', walled()), { out: join(home, 'all2.json'), scope: 'all' });
   const { generatedAt: _g2, scope: _s2, ...rest2 } = w;
@@ -90,9 +92,9 @@ it('vault days carry no tenant and stay out of both split reports', () => {
   const f = walled();
   f.events.push({ kind: 'usage-day', agent: 'claude', day: '2026-01-01', tokensIn: 999_999, tokensOut: 1, byModel: { m: 1 }, vault: 'v' });
   const p = write('v.json', f);
-  expect(crunch(p, { out: join(home, 'a.json') }).cards.map((c: any) => c.id)).toContain('memory');
-  expect(crunch(p, { out: join(home, 'b.json'), scope: 'personal' }).cards.map((c: any) => c.id)).not.toContain('memory');
-  expect(crunch(p, { out: join(home, 'c.json'), scope: 'work' }).cards.map((c: any) => c.id)).not.toContain('memory');
+  expect(crunch(p, { out: join(home, 'a.json') }).cards.find((c: any) => c.id === 'tokens').data.backfill.tokens).toBe(1_000_000);
+  for (const scope of ['personal', 'work'] as const)
+    expect(crunch(p, { out: join(home, `${scope}.json`), scope }).cards.find((c: any) => c.id === 'tokens')?.data.backfill ?? null).toBeNull();
 });
 
 it('a split with no wall exits 2 with the message and writes nothing', async () => {

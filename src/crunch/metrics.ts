@@ -23,11 +23,12 @@ export function computeMetrics(f: EventsFile, tz: string): Metrics {
   const modelTokens: Record<string, number> = {};
   const tokensByMonth: Record<string, number> = {};
   const bySession = new Map<string, { tokens: number; day: string; agent: AgentId }>();
-  let tokens = 0;
+  let tokens = 0, tokensOut = 0;   // tokensOut is from transcripts only: a vault day's split of in and out cannot be checked
   for (const t of turns) {
     const n = (t.tokensIn ?? 0) + (t.tokensOut ?? 0);
     if (!n) continue;
     tokens += n;
+    tokensOut += t.tokensOut ?? 0;
     const k = t.model ?? 'unknown';
     modelTokens[k] = (modelTokens[k] ?? 0) + n;
     const mo = localParts(t.at, tz).month;
@@ -96,14 +97,13 @@ export function computeMetrics(f: EventsFile, tz: string): Metrics {
 
   // Takeover
   let takeover: Metrics['takeover'] = null;
+  // Sessions that ran side by side count once, for the project and for the month: the share is of hours, not of sessions.
   const monthProject = new Map<string, Map<string, number>>();
-  for (const s of segs) for (const [mo, min] of minutesBy([s], tz, (p) => p.month)) {
-    const mp = monthProject.get(mo) ?? new Map<string, number>();
-    mp.set(s.projectId, (mp.get(s.projectId) ?? 0) + min);
-    monthProject.set(mo, mp);
-  }
+  for (const [id, s] of group((x) => x.projectId)) for (const [mo, min] of minutesBy(union(s), tz, (p) => p.month))
+    monthProject.set(mo, (monthProject.get(mo) ?? new Map<string, number>()).set(id, min));
+  const monthTotal = minutesBy(all, tz, (p) => p.month);
   for (const [mo, mp] of monthProject) {
-    const total = [...mp.values()].reduce((a, b) => a + b, 0);
+    const total = monthTotal.get(mo) ?? 0;
     if (total < 600) continue;
     const [id, min] = [...mp.entries()].sort((a, b) => b[1] - a[1])[0];
     if (!takeover || min / total > takeover.share) takeover = { project: projectsById.get(id)!, month: mo, share: min / total };
@@ -149,6 +149,8 @@ export function computeMetrics(f: EventsFile, tz: string): Metrics {
     usageBackfill = { tokens: [...perDay.values()].reduce((a, b) => a + b, 0), since: [...perDay.keys()].sort()[0], biggestDay: { day: bd, tokens: bt } };
   }
 
+  // Lines count once: not from a branch the default branch already has, squashed, and not from an import.
+  const counted = commits.filter((c) => !c.excludedAsImport && c.onDefault !== false);
   const activeMonths = new Set([...days].map((d) => d.slice(0, 7))).size || 1;
   const decisionCount = ev.filter((e) => e.kind === 'decision').length;
   // One release in two clones can reach here under two project ids. Same name, same second: one release.
@@ -156,12 +158,12 @@ export function computeMetrics(f: EventsFile, tz: string): Metrics {
   return {
     year: f.year, through, tz,
     hours: round1(totalMs(all) / 3_600_000), activeDays: days.size,
-    linesAdded: commits.filter((c) => !c.excludedAsImport).reduce((a, c) => a + c.added, 0),
-    linesDeleted: commits.filter((c) => !c.excludedAsImport).reduce((a, c) => a + c.deleted, 0),
+    linesAdded: counted.reduce((a, c) => a + c.added, 0),
+    linesDeleted: counted.reduce((a, c) => a + c.deleted, 0),
     importsExcluded: commits.filter((c) => c.excludedAsImport).length,
     agentLines: edits.reduce((a, e) => a + e.linesAdded, 0),
     agentLinesAgents: [...new Set(edits.map((e) => e.agent))],
-    tokens, tokensByMonth, prompts: turns.filter((t) => t.prompt).length, biggestSession,
+    tokens, tokensOut, tokensByMonth, prompts: turns.filter((t) => t.prompt).length, biggestSession,
     commits: commits.length, prs: ev.filter((e) => e.kind === 'pr').length, tags: tagCount,
     clock, peakHour, nightShare: totalMin ? night / totalMin : 0, weekendShare: totalMin ? weekend / totalMin : 0,
     busiestDay, streak, agentHours, modelTokens, projects, takeover, weeklyHours,

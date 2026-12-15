@@ -10,8 +10,11 @@ const LOCKFILES = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnp
 const GENERATED = /(^|\/)(dist|vendor|node_modules|\.next|coverage)\/|^(build|out|target|obj)\/|\.min\.(js|css)$|\.g\.cs$|\.designer\.cs$|\.map$/i;
 export const isExcludedPath = (p: string) => LOCKFILES.test(p) || GENERATED.test(p);
 
+// A partial clone fetches what it lacks while git reads it. Both settings stop that: reading a repo never goes on the
+// network and never writes to it. The first needs git 2.44; the second, no transport allowed, works on older ones.
+const OFFLINE = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' };
 const git = (cwd: string, args: string[], input?: string) =>
-  execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, input, stdio: ['pipe', 'pipe', 'ignore'] });
+  execFileSync('git', args, { cwd, env: { ...process.env, ...OFFLINE }, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, input, stdio: ['pipe', 'pipe', 'ignore'] });
 
 const isoOf = (s: string | undefined): string | undefined => {
   const d = new Date(s ?? '');
@@ -59,6 +62,19 @@ function attrExcluded(repo: string, paths: string[]): Set<string> {
   return out;
 }
 
+/** Commits on the repo's default branch, local or as last fetched. A squash merge leaves the same lines on the branch it
+ *  came from, so lines count only from here. */
+function defaultBranch(repo: string, since: string): string[] {
+  const ok = (ref: string) => { try { git(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]); return true; } catch { return false; } };
+  let names = ['main', 'master'];
+  try { names = [git(repo, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']).trim().replace('refs/remotes/origin/', '')]; } catch { /* no remote */ }
+  for (const n of names) {
+    const refs = [`refs/remotes/origin/${n}`, `refs/heads/${n}`].filter(ok);
+    if (refs.length) return git(repo, ['log', '--format=%H', `--since=${since}`, ...refs, '--']).split('\n').filter(Boolean);
+  }
+  return ok('HEAD') ? git(repo, ['log', '--format=%H', `--since=${since}`, 'HEAD', '--']).split('\n').filter(Boolean) : [];
+}
+
 /** Release automation signs tags and version commits itself; the person it works for is whoever wrote the code. */
 const isBot = (email: string) => /\[bot\]@|^(github-)?actions?@github\.com$/i.test(email);
 const bare = (email: string | undefined) => (email ?? '').replace(/^<|>$/g, '').toLowerCase();
@@ -93,13 +109,21 @@ export async function* readGit(repos: string[], emails: string[], year: number, 
     if (!status.earliest || e.at < status.earliest) status.earliest = e.at;
     return e;
   };
+  // Over every repo first: a commit on one clone's stale branch may be on the default branch of another.
+  const onDefault = new Set<string>();
+  for (const repo of repos) {
+    if (projects.resolve(repo).tag === 'excluded') continue;
+    try { for (const sha of defaultBranch(repo, since)) onDefault.add(sha); } catch { /* reported below */ }
+  }
   for (const repo of repos) {
     const project = projects.resolve(repo);
     if (project.tag === 'excluded') continue;
     let raw: string;
+    const log = (...stat: string[]) => git(repo, ['-c', 'core.quotepath=off', 'log', '--all', '--no-merges', ...stat, `--since=${since}`,
+      '--format=%x1e%H%x1f%aI%x1f%ae%x1f%s']);
     try {
-      raw = git(repo, ['-c', 'core.quotepath=off', 'log', '--all', '--no-merges', '--numstat', '--no-renames', `--since=${since}`,
-        '--format=%x1e%H%x1f%aI%x1f%ae%x1f%s']);
+      // A partial clone cannot say what changed without fetching: its commits count, with no lines.
+      try { raw = log('--numstat', '--no-renames'); } catch { raw = log(); }
     } catch (e) { failure = (e as Error).constructor.name; continue; }
     readable++;
     const commits = raw.split('\x1e').slice(1).flatMap((block) => {
@@ -113,6 +137,8 @@ export async function* readGit(repos: string[], emails: string[], year: number, 
     if (!commits.length) continue;
     const allPaths = [...new Set(commits.flatMap((c) => c.files.map((f) => f[2])))];
     const attr = attrExcluded(repo, allPaths);
+    // When none of the user's work here has reached the default branch there is nothing to count twice: keep it all.
+    const merged = commits.some((c) => onDefault.has(c.sha));
     for (const c of commits) {
       seen.add(c.sha);
       let added = 0, deleted = 0;
@@ -120,7 +146,8 @@ export async function* readGit(repos: string[], emails: string[], year: number, 
         if (a === '-' || isExcludedPath(p) || attr.has(p)) continue;
         added += Number(a) || 0; deleted += Number(d) || 0;
       }
-      yield emit({ kind: 'commit', sha: c.sha, at: c.at, project, added, deleted, excludedAsImport: added > IMPORT_CAP, files: c.files.length });
+      yield emit({ kind: 'commit', sha: c.sha, at: c.at, project, added, deleted, excludedAsImport: added > IMPORT_CAP, files: c.files.length,
+        onDefault: !merged || onDefault.has(c.sha) });
       if (/\(#\d+\)\s*$/.test(c.subject)) yield emit({ kind: 'pr', sha: c.sha, at: c.at, project });
     }
     const isMine = ownership(repo, mine);

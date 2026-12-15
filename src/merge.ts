@@ -37,6 +37,7 @@ export function mergeEvents(files: EventsFile[]): EventsFile {
   };
 
   const seen = new Set<string>();
+  const commitAt = new Map<string, number>();
   const events: Event[] = [];
   for (const f of files) for (const e of f.events) {
     if ('project' in e && (excluded.has(e.project.id) || tagOf.get(e.project.id) === 'excluded')) continue;
@@ -47,8 +48,17 @@ export function mergeEvents(files: EventsFile[]): EventsFile {
       if (out.kind === 'tag' && (project.tag === 'work' || masked.has(project.id))) out = { ...out, name: maskTagName(out.name) };
     }
     const k = eventKey(out);
-    if (seen.has(k)) continue;
+    if (seen.has(k)) {
+      // One machine's clone may be behind: on the default branch anywhere means on it, and knowing beats not knowing.
+      const at = commitAt.get(k);
+      if (at !== undefined && out.kind === 'commit' && out.onDefault !== undefined) {
+        const was = events[at] as Extract<Event, { kind: 'commit' }>;
+        if (!was.onDefault) events[at] = { ...was, onDefault: out.onDefault };
+      }
+      continue;
+    }
     seen.add(k);
+    if (out.kind === 'commit') commitAt.set(k, events.length);
     events.push(out);
   }
 

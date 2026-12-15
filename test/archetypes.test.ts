@@ -40,15 +40,14 @@ it('a thin year gets no archetype', () => {
   expect(pickArchetype(base())).toBeNull();
 });
 
-it('every archetype has a stat shorter than its reason, never equal to it', () => {
-  const m = { ...base(), nightShare: 0.6, tagsPerActiveMonth: 5, weekendShare: 0.5, weeklyHours: Array(30).fill(10),
+it('every archetype has a figure: a short number and what it counts', () => {
+  const m = { ...base(), nightShare: 0.6, tagsPerActiveMonth: 5.25, weekendShare: 0.5, weeklyHours: Array(30).fill(10),
     agentHours: { claude: 100, codex: 100 }, streak: { days: 20, start: '', end: '' } };
-  for (const a of ARCHETYPES) {
-    expect(a.stat(m).length, a.name).toBeGreaterThan(0);
-    expect(a.stat(m), a.name).not.toBe(a.reason(m));
-    expect(a.stat(m).length, a.name).toBeLessThanOrEqual(a.reason(m).length);
-  }
-  expect(pickArchetype({ ...base(), nightShare: 0.6 })?.stat).toBe('60% from 9 PM to 4 AM');
+  expect(Object.fromEntries(ARCHETYPES.map((a) => [a.name, Object.values(a.figure(m)).join(' ')]))).toEqual({
+    'Night Shift Architect': '60% 9 PM to 4 AM', 'Release Machine': '5.3 releases a month', 'Agent Juggler': '2 agents',
+    'Weekend Warrior': '50% on weekends', 'Streak Keeper': '20 days without a break', 'Deep Diver': '30% in one project',
+    'Polymath': '4 projects', 'Steady Hand': '10 h in a usual week' });
+  expect(pickArchetype({ ...base(), tagsPerActiveMonth: 5 })?.figure).toEqual({ fig: '5', after: 'releases a month' });
 });
 
 it('the night reason names the window the rule counts, 9 PM to 4 AM', () => {
@@ -61,7 +60,7 @@ it('Agent Juggler counts only agents with hours', () => {
   const a = pickArchetype({ ...base(), agentHours: { claude: 100, codex: 100, antigravity: 0 } });
   expect(a?.name).toBe('Agent Juggler');
   expect(a?.reason).toBe('2 agents, none of them in charge');
-  expect(a?.stat).toBe('2 agents');
+  expect(a?.figure).toEqual({ fig: '2', after: 'agents' });
 });
 
 it('the 0.35 boundary: a best score of exactly 0.35 wins, just under gets nothing', () => {

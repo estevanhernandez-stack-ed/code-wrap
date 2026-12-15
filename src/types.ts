@@ -11,7 +11,8 @@ export type Event =
   | { kind: 'edit'; agent: AgentId; session: string; at: string; project: ProjectRef;
       linesAdded: number; linesDeleted: number; key: string }
   | { kind: 'commit'; sha: string; at: string; project: ProjectRef;
-      added: number; deleted: number; excludedAsImport: boolean; files: number }
+      added: number; deleted: number; excludedAsImport: boolean; files: number;
+      onDefault?: boolean }   // on the repo's default branch; unset: not known (older files)
   | { kind: 'pr'; sha: string; at: string; project: ProjectRef }
   | { kind: 'tag'; name: string; at: string; project: ProjectRef }
   | { kind: 'usage-day'; agent: AgentId; day: string; tokensIn: number; tokensOut: number;

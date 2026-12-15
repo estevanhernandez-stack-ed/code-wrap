@@ -12,7 +12,7 @@ export const MAX_UPLOAD = 64 * 1024 * 1024;
 /** Called after the route's checks pass, with the whole request body already read (and capped). */
 export type VideoHandler = (req: IncomingMessage, res: ServerResponse, body: Buffer) => Promise<void>;
 
-export async function serve(o: { reportPath: string; pageDir: string; port?: number; ffmpeg: boolean; video?: VideoHandler }) {
+export async function serve(o: { reportPath: string; pageDir: string; port?: number; ffmpeg: boolean; voice?: boolean; video?: VideoHandler }) {
   const root = resolve(o.pageDir);
   let allowed: string[] = [];
   let allowedOrigins: string[] = [];
@@ -22,7 +22,7 @@ export async function serve(o: { reportPath: string; pageDir: string; port?: num
       if (!allowed.includes(req.headers.host ?? '')) return send(res, 403, 'forbidden', '.txt');
       const url = new URL(req.url ?? '/', 'http://x');
       if (url.pathname === '/wrapped.json') return send(res, 200, await readFile(o.reportPath), '.json');
-      if (url.pathname === '/api/caps') return send(res, 200, JSON.stringify({ ffmpeg: o.ffmpeg }), '.json');
+      if (url.pathname === '/api/caps') return send(res, 200, JSON.stringify({ ffmpeg: o.ffmpeg, voice: o.voice === true }), '.json');
       if (url.pathname === '/api/video' && o.video) return await videoRoute(req, res, o.video, allowedOrigins);
       const rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
       const file = resolve(root, '.' + rel);

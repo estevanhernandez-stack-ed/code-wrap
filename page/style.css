@@ -371,6 +371,10 @@ ul, ol { list-style: none; }
 .badge span { display: inline-block; font-family: var(--font-display); font-weight: 700; font-size: 84px; line-height: 1; letter-spacing: -.035em; }
 [data-theme="dark"] .badge span { background: var(--duo); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: 8px; }
 .coverage .seg { white-space: nowrap; }
+.way-in { display: flex; align-items: baseline; gap: 28px; font-family: var(--font-mono); font-size: 40px; line-height: 1.3; white-space: nowrap; }
+.way-in span { font-size: var(--t-label); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--fg-2); }
+.way-in b { font-weight: 700; color: var(--cyan-bright); }
+[data-theme="light"] .way-in span, [data-theme="light"] .way-in b { color: var(--ink); }
 
 /* ================= Light: Poster Run ================= */
 [data-theme="light"] .card { --field: var(--cyan); background: var(--field); color: var(--ink); }

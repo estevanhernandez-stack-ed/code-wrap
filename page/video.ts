@@ -1,7 +1,7 @@
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import type { WrappedReport } from '../src/crunch/types.js';
 import type { NameMap, ProjectIcons } from './cards.js';
-import { cardPng } from './export.js';
+import { cardPng, videoOrder } from './export.js';
 
 const W = 1080, H = 1920, FPS = 30, PER = 3.0, ENTER = 0.3;   // PER: seconds a card holds (3.0 since 2026-12-08; 2.0 read too fast)
 const ease = (x: number) => 1 - (1 - x) ** 3;
@@ -133,7 +133,7 @@ export async function recordVideo(r: WrappedReport, names: NameMap, music?: File
   opts.onPath?.(path);
   const imgs: ImageBitmap[] = [];
   try {
-    await bitmaps(r, names, opts.icons ?? {}, imgs);
+    await bitmaps(videoOrder(r), names, opts.icons ?? {}, imgs);
     if (path === 'webcodecs') return { blob: await webcodecs(imgs, bg), ext: 'mp4' as const };
     return { blob: await recorder(imgs, bg, music), ext: 'webm' as const };
   } finally {

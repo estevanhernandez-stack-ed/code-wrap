@@ -79,3 +79,26 @@ it('one release seen under two project ids counts once; the same name at another
   expect(m.tags).toBe(2);
   expect(m.tagsPerActiveMonth).toBe(2);
 });
+
+it('the takeover share is of hours: sessions side by side count once', () => {
+  const run = (s: string, from: number, to: number, project: typeof A) => Array.from({ length: (to - from) * 4 + 1 }, (_, i) =>
+    t('claude', s, new Date(Date.UTC(2026, 6, 1, from, i * 15)).toISOString(), project));
+  // alpha 0 to 12; beta has two sessions over the same 0 to 8. By summed sessions beta would lead with 16 of 28 hours.
+  const m = computeMetrics({ ...f, events: [...run('x', 0, 12, A), ...run('y', 0, 8, B), ...run('z', 0, 8, B)] }, 'UTC');
+  expect(m.takeover?.project.name).toBe('alpha');
+  expect(m.takeover?.share).toBeCloseTo(1, 2);
+});
+
+it('tokens out come from transcripts only; a vault day adds to the total', () => {
+  const v: Event = { kind: 'usage-day', agent: 'claude', day: '2026-01-02', tokensIn: 10, tokensOut: 500, byModel: {}, vault: 'v' };
+  const base = computeMetrics(f, 'UTC'), m = computeMetrics({ ...f, events: [...f.events, v] }, 'UTC');
+  expect(m.tokens - base.tokens).toBe(510);
+  expect(m.tokensOut).toBe(base.tokensOut);
+});
+
+it('lines off the default branch are not counted again; commits are; unknown counts', () => {
+  const c = (sha: string, onDefault?: boolean): Event => ({ ...(commit(sha, '2026-03-09T12:00:00Z', 10) as Extract<Event, { kind: 'commit' }>), onDefault });
+  const m = computeMetrics({ ...f, events: [c('a', true), c('b', false), c('c')] }, 'UTC');
+  expect(m.linesAdded).toBe(20);
+  expect(m.commits).toBe(3);
+});

@@ -1,6 +1,6 @@
 # Code-Wrap
 
-Your year in code, Wrapped style. Code-Wrap reads the agent logs, git history and usage records already on your machine, then plays your year back as story cards in a local page: hours with your agents, lines shipped, your peak hour, your longest streak, your top projects. Export the cards as PNGs or a vertical video and share them.
+Your year in code, Wrapped style. Code-Wrap reads the agent logs, git history and usage records already on your machine, then plays your year back as story cards in a local page: hours your agents ran, lines committed, your peak hour, your longest streak, your top projects. Export the cards as PNGs or a vertical video and share them.
 
 Nothing leaves your machine. Project names are hidden on anything you export unless you choose to show them.
 
@@ -68,9 +68,19 @@ Everything below is for going further: more machines, employer work, store and s
 | Codex | `~/.codex/sessions` (or `$CODEX_HOME`) | Turns and tokens |
 | Gemini CLI | `~/.gemini/tmp/*/chats` | Turns and tokens |
 | Antigravity | `~/.gemini/antigravity-cli` | Needs a Node with `node:sqlite` to map conversations to projects; without it the rest still works |
-| Git | Repos found under `roots` in config and `--root <dir>` (searched 3 levels deep), plus the folders your agents worked in | Commits by your emails, PR merges you made or that brought in your commits, and tags you made. A tag nobody signed, or that a release bot made, counts when the tagged commit is yours. Lockfiles, generated files and commits over 5,000 counted lines are left out of line counts |
+| Git | Repos found under `roots` in config and `--root <dir>` (searched 3 levels deep), plus the folders your agents worked in. With no `roots` and no `homes` in config, the [usual repo folders](#where-a-first-run-looks) too | Commits by your emails, PR merges you made or that brought in your commits, and tags you made. A tag nobody signed, or that a release bot made, counts when the tagged commit is yours. Lines count from the default branch, so a squashed branch is not counted twice. Lockfiles, generated files and commits over 5,000 counted lines are left out of line counts |
 | Sanduhr vault | `%LOCALAPPDATA%\Sanduhr\vault` on Windows, `~/Library/Application Support/Sanduhr/vault` on macOS | Optional. Daily token usage that reaches back past what the agents kept |
 | Decisions export | `--decisions <file>` or `decisionsFile` in config | Optional. A JSON array of `{ createdAt, decision, projectName }`. Only the count and dates travel; titles stay on the report machine |
+
+Hours are hours an agent was running, by the clock: two agents at once count once. They are not your hours at the keyboard.
+
+### Where a first run looks
+
+With no `roots` and no `homes` in config, Code-Wrap searches these folders under your home folder for git repos, if they exist: `Projects`, `code`, `src`, `dev`, `repos`, `git`, `GitHub`, `Documents/GitHub`, `source/repos`, `workspace`, `Developer` and `Sites`. Set `roots` to choose your own.
+
+### Partial clones
+
+Reading a repo never goes on the network. A partial clone (`git clone --filter=blob:none`) cannot say how many lines changed without downloading them, so its commits count with no lines.
 
 Tokens counted are fresh input, output and cache writes. Cache reads are not counted. A session is split at 30 minute gaps.
 
@@ -117,7 +127,7 @@ Tag it so it never mixes with your own year. Tags are `personal` (the default), 
 
 - A `work` project counts in the totals but is always named "a work project" in a combined or personal report.
 - An `excluded` project is dropped before anything is written. It never becomes an event.
-- On a work machine, `--work-surface` (or `"defaultTag": "work"`) makes every untagged project work. Explicit tags still win. `sources` prints how many projects had no tag.
+- On a work machine, `--work-surface` (or `"defaultTag": "work"`) makes every untagged project work. Explicit tags still win. `sources` prints how many projects had no tag, and `sources --untagged` lists them by name.
 - A folder or repo tag in config also beats the tag of the agent home a session came from. A personal repo you once opened from a work home stays personal if you tag it `personal`. Untagged, it turns work everywhere (the strongest tag wins). `excluded` always wins.
 
 ### Tenant wall and split reports
@@ -212,10 +222,12 @@ Every agent-derived card prints a coverage line ("Claude Code since Nov 6") so t
 In the page, Export opens "Before you share", a review of what is about to leave the report:
 
 - Project names are hidden by default and shown as "Project A", "Project B". Tick a name to show it. Icons follow names.
+- Model names that are not public ones, such as a deployment named after a client, are never shown. They read "a custom model".
 - Pick one decision title to show, or none.
 - Then choose the output: every card as PNGs in one zip, the card on screen as one PNG, or a video.
 - The video is recorded in the page: an mp4 when the browser can encode one. If you add your own music file, or the browser cannot, it records a webm instead, and the music is mixed into the webm only.
-- With ffmpeg and ffprobe on your PATH there is also a narrated video.
+- A video opens with your archetype, then plays the cards in order.
+- With ffmpeg and ffprobe on your PATH and an ElevenLabs voice set, there is also a narrated video.
 
 Exports use the theme you are looking at. Cards are 1080 by 1920.
 
@@ -223,13 +235,15 @@ Exports use the theme you are looking at. Cards are 1080 by 1920.
 
 Set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` before you start, and each card's narration line is sent to ElevenLabs to be spoken. A line holds stats only ("140 commits, 12 pull requests merged, 9 releases tagged."), never a project name. Nothing else is sent. Audio is cached in `~/.code-wrap/voice/`, so a second render needs no network.
 
-Without a key the narrated video is silent.
+Without a key there is no narrated video. **Export video** makes one with no voice.
 
 ## Fonts
 
 Inter, JetBrains Mono and Space Grotesk, self-hosted in `page/fonts` under the SIL Open Font License. The license files sit beside the fonts.
 
 ## Archetypes
+
+**Hide names** under the cards swaps project names for "Project A", "Project B" on your own screen too, for when you share it.
 
 The close of the report names an archetype, such as Night Shift Architect or Steady Hand. A thin year gets none.
 

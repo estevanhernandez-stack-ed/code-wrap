@@ -19,7 +19,7 @@ for (let d = 0; d < 330; d++) {
   for (let i = 0; i < turns; i++) {
     const at = new Date(date.getTime() + startH * 3_600_000 + i * (2 + rnd() * 6) * 60_000).toISOString();
     events.push({ kind: 'turn', agent, session, at, project: proj, prompt: i % 3 === 0, key: `${session}:${i}`,
-      model: agent === 'claude' ? (rnd() < 0.6 ? 'model-large' : 'model-fast') : agent === 'codex' ? 'model-codex' : 'antigravity',
+      model: agent === 'claude' ? (rnd() < 0.6 ? 'claude-opus-5-5' : 'claude-sonnet-5-5') : agent === 'codex' ? 'gpt-6.1-sol' : 'antigravity',
       tokensIn: Math.floor(rnd() * 40_000), tokensOut: Math.floor(rnd() * 6_000) });
     if (agent === 'claude' && rnd() < 0.3)
       events.push({ kind: 'edit', agent, session, at, project: proj, linesAdded: Math.floor(rnd() * 60), linesDeleted: Math.floor(rnd() * 20), key: `${session}:e${i}` });

@@ -8,7 +8,7 @@ export interface Metrics {
   hours: number; activeDays: number;
   linesAdded: number; linesDeleted: number; importsExcluded: number;
   agentLines: number; agentLinesAgents: AgentId[];
-  tokens: number; tokensByMonth: Record<string, number>; prompts: number;
+  tokens: number; tokensOut: number; tokensByMonth: Record<string, number>; prompts: number;
   biggestSession: { tokens: number; day: string; agent: AgentId } | null;
   commits: number; prs: number; tags: number;
   clock: number[][];                  // [weekday 0-6][hour 0-23] minutes

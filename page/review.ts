@@ -55,11 +55,11 @@ export function withPick(r: WrappedReport, title: string | null): WrappedReport 
     : { ...c, data: { ...c.data, picks: title === null ? [] : [{ title }] } }) };
 }
 
-let ffmpegOk = false;
-/** Ask the CLI once what it can do. The narrated button shows only when it reports ffmpeg. A failed ask means no button. */
+let canNarrate = false;
+/** Ask the CLI once what it can do. The narrated button needs ffmpeg and a voice: with no voice it made a silent video. A failed ask means no button. */
 export async function loadCaps(): Promise<void> {
-  try { const res = await fetch('./api/caps'); ffmpegOk = res.ok && (await res.json() as { ffmpeg?: boolean }).ffmpeg === true; }
-  catch { ffmpegOk = false; }
+  try { const res = await fetch('./api/caps'); const caps = res.ok ? await res.json() as { ffmpeg?: boolean; voice?: boolean } : {}; canNarrate = caps.ffmpeg === true && caps.voice === true; }
+  catch { canNarrate = false; }
 }
 
 export function openReview(r: WrappedReport, current = 0): Promise<ReviewResult | null> {
@@ -131,7 +131,7 @@ export function openReview(r: WrappedReport, current = 0): Promise<ReviewResult 
     (window as unknown as { __exportPreview: (id: string) => string }).__exportPreview = (id) => {
       const x = result('all');
       const index = x.report.cards.findIndex((c) => c.id === id);
-      return index < 0 ? '' : renderCard(x.report.cards[index], x.names, r.year, sourcesLine(r),
+      return index < 0 ? '' : renderCard(x.report.cards[index], x.names, r.year,
         { index, total: r.cards.length }, x.icons, r.scope).outerHTML;
     };
   }
@@ -140,7 +140,8 @@ export function openReview(r: WrappedReport, current = 0): Promise<ReviewResult 
   const one = document.getElementById('review-export-card') as HTMLButtonElement;
   const video = document.getElementById('review-video') as HTMLButtonElement;
   const narrated = document.getElementById('review-narrated') as HTMLButtonElement;
-  narrated.hidden = !ffmpegOk;
+  narrated.hidden = !canNarrate;
+  (document.getElementById('review-sources') as HTMLElement).textContent = `Read for this report: ${sourcesLine(r)}.`;
   const cancel = document.getElementById('review-cancel') as HTMLButtonElement;
   one.textContent = `Export this card (${String(current + 1).padStart(2, '0')})`;
   dlg.showModal();

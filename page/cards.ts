@@ -88,30 +88,31 @@ export function projectMark(p: { id: string; name: string; tag?: string }, names
 
 const BODY: Record<Card['id'], Body> = {
   year: (d, _names, year) => {
-    const share = d.agentShare != null ? ` · about <b>${pct(d.agentShare)}</b> written by an agent` : '';
     const stat = (i: number, num: string, tag: string, unit: string, sub: string) => `<div class="stat s${i}">
       <span class="idx">${two(i)}</span>
       <div class="stat-body"><div class="row"><span class="num">${num}</span><span class="tag">${tag}</span></div>
       <div class="unit">${unit}</div><div class="sub">${sub}</div></div></div>`;
     // A year with no agent logs (git only) leads with what it has instead of two zeros.
     if (!d.hours && !d.tokens) return `${title('Your year.')}<section class="stats">
-      ${stat(1, big(d.linesAdded), 'LOC', 'lines shipped', `<b>${big(d.linesDeleted)}</b> deleted`)}
+      ${stat(1, big(d.linesAdded), 'LINES', 'lines committed', `<b>${big(d.linesDeleted)}</b> deleted`)}
       ${stat(2, n(d.commits ?? 0), 'GIT', 'commits', 'in your repos')}
       ${stat(3, n(d.activeDays ?? 0), 'DAYS', 'days with code', `of ${year === new Date().getFullYear() ? 'this' : 'the'} year`)}
       </section>`;
     return `${title('Your year.')}<section class="stats">
-      ${stat(1, n(Math.round(d.hours)), 'HRS', 'hours with an agent', `<b>${d.workWeeks}</b> work weeks`)}
-      ${stat(2, big(d.linesAdded), 'LOC', 'lines shipped', `<b>${big(d.linesDeleted)}</b> deleted${share}`)}
+      ${stat(1, n(Math.round(d.hours)), 'HRS', 'hours an agent was running', d.activeDays ? `across <b>${n(d.activeDays)}</b> active ${d.activeDays === 1 ? 'day' : 'days'}` : '')}
+      ${stat(2, big(d.linesAdded), 'LINES', 'lines committed', `<b>${big(d.linesDeleted)}</b> deleted`)}
       ${stat(3, big(d.tokens), 'TOK', 'tokens', `<b>${n(d.prompts)}</b> prompts`)}
-      </section>${d.importsExcluded ? `<p class="fine">${n(d.importsExcluded)} import-sized commits not counted.</p>` : ''}`;
+      </section>${d.importsExcluded ? `<p class="fine">Lines from ${n(d.importsExcluded)} import-sized ${d.importsExcluded === 1 ? 'commit' : 'commits'} not counted.</p>` : ''}`;
   },
 
-  ships: (d) => `${title('You shipped.')}
-    <div class="hero-block"><b class="hero" style="--fs:${fit(n(d.commits), 300)}px">${n(d.commits)}</b><div class="unit">commits</div></div>
-    <ul class="ledger">
-      <li><b>${n(d.prs)}</b><span>pull requests merged</span></li>
-      <li><b>${n(d.tags)}</b><span>releases tagged</span></li>
-    </ul>`,
+  ships: (d) => {
+    // Only what happened: a small year is not told what it did not do.
+    const rows = ([[d.prs, 'pull request merged', 'pull requests merged'], [d.tags, 'release tagged', 'releases tagged'],
+      [d.decisions, 'decision logged', 'decisions logged']] as [number | undefined, string, string][]).filter(([x]) => (x ?? 0) > 0);
+    return `${title('You shipped.')}
+    <div class="hero-block"><b class="hero" style="--fs:${fit(n(d.commits), 300)}px">${n(d.commits)}</b><div class="unit">${d.commits === 1 ? 'commit' : 'commits'}</div></div>
+    ${rows.length ? `<ul class="ledger">${rows.map(([x, a, b]) => `<li><b>${n(x!)}</b><span>${x === 1 ? a : b}</span></li>`).join('')}</ul>` : ''}`;
+  },
 
   clock: (d) => {
     const hourly = hourlyOf(d.clock as number[][]);
@@ -137,7 +138,7 @@ const BODY: Record<Card['id'], Body> = {
       <b class="hero only-dark" style="--fs:${fit(shortDay(d.day), 300)}px">${shortDay(d.day)}</b>
       <div class="cal slab only-light"><div class="cal-top">${MONTHS[dt.getUTCMonth()].toUpperCase()}</div>
         <div class="cal-day">${dt.getUTCDate()}</div><div class="cal-wk">${wk}</div></div>
-      <ul class="facts"><li><b>${d.hours}</b> hours</li><li><b>${n(d.commits)}</b> ${d.commits === 1 ? 'commit' : 'commits'}</li></ul>
+      <ul class="facts"><li><b>${d.hours}</b> agent ${d.hours === 1 ? 'hour' : 'hours'}</li>${d.commits ? `<li><b>${n(d.commits)}</b> ${d.commits === 1 ? 'commit' : 'commits'}</li>` : ''}</ul>
       <p class="lede">${day(d.day)}${d.topProject ? `, mostly on ${projectMark(d.topProject, names, icons, 'pm-s')}<b>${esc(names(d.topProject.name))}</b>` : ''}.</p>
       <div class="weeks only-dark" aria-hidden="true">${strip}</div>`;
   },
@@ -185,8 +186,8 @@ const BODY: Record<Card['id'], Body> = {
     let acc = 0;
     const stops = rows.map(([, t], i) => { const a = acc; acc += t / tot; return `var(--m${i}) ${(a * 100).toFixed(2)}% ${(acc * 100).toFixed(2)}%`; }).join(', ');
     return `${title('Model mix.')}
-      <div class="hero-block"><b class="hero" style="--fs:${fit(String(all.length), 300)}px">${all.length}</b>
-        <div class="unit">${all.length === 1 ? 'model' : 'models'} carried the year</div></div>
+      <div class="hero-block"><b class="hero" style="--fs:${fit(String(d.count ?? all.length), 300)}px">${d.count ?? all.length}</b>
+        <div class="unit">${(d.count ?? all.length) === 1 ? 'model' : 'models'} carried the year</div></div>
       <div class="stackbar only-dark">${rows.map(([, t], i) => `<i style="--w:${(t / tot).toFixed(4)};background:var(--m${i})"></i>`).join('')}</div>
       <div class="model-chart"><div class="donut only-light" style="background:conic-gradient(${stops})"></div>
       <ol class="legend">${rows.map(([m, t], i) => `<li><i class="chip" style="background:var(--m${i})"></i><span class="legend-name">${esc(m)}</span><b>${pct(t / tot)}</b></li>`).join('')}</ol></div>`;
@@ -205,18 +206,20 @@ const BODY: Record<Card['id'], Body> = {
     const novels = d.novels >= 10 ? n(Math.round(d.novels)) : String(d.novels);
     return `${title('Token burn.')}
       <div class="hero-block"><b class="hero" style="--fs:${fit(big(d.tokens), 300)}px">${big(d.tokens)}</b><div class="unit">tokens</div></div>
-      <p class="lede">About <b>${novels}</b> ${d.novels === 1 ? 'novel' : 'novels'} of text.</p>
+      ${d.novels >= 0.1 ? `<p class="lede">The output alone would fill about <b>${novels}</b> ${d.novels === 1 ? 'novel' : 'novels'}.</p>` : ''}
       <div class="spark only-dark"><svg viewBox="0 -20 ${W} ${H + 20}" preserveAspectRatio="none" aria-hidden="true">
         <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".45"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
         <path class="area" d="${line} L${pts[pts.length - 1][0].toFixed(1)},${H} L0,${H} Z" fill="url(#${gid})"/><path class="line" d="${line}"/>
         <circle class="dot" cx="${pts[peak][0].toFixed(1)}" cy="${pts[peak][1].toFixed(1)}" r="12"/></svg></div>
       <div class="skyline only-light" aria-hidden="true">${vals.map((v, i) => `<i class="${i === peak ? 'peak' : i > last ? 'after' : ''}" style="--v:${(v / max).toFixed(3)}"></i>`).join('')}</div>
       <div class="months-axis"><span>JAN</span><span>Peak: ${MONTHS[peak]}</span><span>DEC</span></div>
-      ${d.biggestSession ? `<p class="fine">Biggest session: <b>${big(d.biggestSession.tokens)}</b> tokens on ${day(d.biggestSession.day)}.</p>` : ''}`;
+      ${d.biggestSession ? `<p class="fine">Biggest session: <b>${big(d.biggestSession.tokens)}</b> tokens on ${day(d.biggestSession.day)}.</p>` : ''}
+      ${d.backfill ? `<p class="fine">Sanduhr kept the receipts for <b>${big(d.backfill.tokens)}</b> of them, back to ${day(d.backfill.since)}.</p>` : ''}`;
   },
 
+  // Only in reports from before 0.2.0; the same facts are now a line on the tokens card.
   memory: (d) => `${title('The long memory.')}
-    <div class="hero-block"><b class="hero" style="--fs:${fit(big(d.tokens), 300)}px">${big(d.tokens)}</b><div class="unit">tokens before your transcripts</div></div>
+    <div class="hero-block"><b class="hero" style="--fs:${fit(big(d.tokens), 300)}px">${big(d.tokens)}</b><div class="unit">tokens your transcripts forgot</div></div>
     <p class="lede">Sanduhr kept the receipts back to <b>${day(d.since)}</b>.</p>
     ${d.biggestDay ? `<p class="fine">Biggest day: <b>${big(d.biggestDay.tokens)}</b> tokens on ${day(d.biggestDay.day)}.</p>` : ''}`,
 
@@ -233,7 +236,7 @@ const BODY: Record<Card['id'], Body> = {
       <div class="name-row">${projectMark(d.project, names, icons, 'pm-l')}<b class="hero hero-name" style="--fs:${fit(name, 200, 690)}px">${esc(name)}</b></div>
       <div class="share-meter" style="--share:${Number(d.share).toFixed(4)}">
         <div class="pie only-light" aria-hidden="true"></div>
-        <div class="share-text"><div class="share-big">${pct(d.share)}</div><div class="share-label">of your ${monthName(d.month)} hours</div></div>
+        <div class="share-text"><div class="share-big">${pct(d.share)}</div><div class="share-label">of your ${monthName(d.month)} agent hours</div></div>
         <div class="share-bar only-dark" aria-hidden="true"><i></i></div>
       </div>`;
   },
@@ -265,18 +268,19 @@ const BODY: Record<Card['id'], Body> = {
   archetype: (d) => {
     const hourly = (d.hourly as number[] | undefined) ?? Array(24).fill(0);
     const peak = hourly.indexOf(Math.max(...hourly));
-    const f = archetypeFigure(d as { name: string; hourly?: number[]; nightShare?: number });
+    const f = archetypeFigure(d as Parameters<typeof archetypeFigure>[0]);
+    const peaked = f?.after === 'peak hour';
     const night = f?.night === true;
     const words = String(d.name).split(' ');
     const name = words.map((w, i) => `<span class="w${i === words.length - 1 ? ' kw' : ''}">${esc(w)}${i === words.length - 1 ? '.' : ''}</span>`).join(' ');
     return `<p class="kicker"><span>You are ${article(String(d.name))}</span></p>
       <h1 class="arch">${name}</h1>
-      <div class="dial only-dark">${dial(hourly, night ? (h) => h >= 21 || h < 4 : f ? (h) => h === peak : () => false)}
-        ${f ? `<div class="center"><div class="center-big" style="--fs:${fit(f.fig, 176, 430)}px">${f.fig.replace(' ', '&nbsp;')}</div><div class="center-label">${f.after}</div></div>` : ''}</div>
+      <div class="dial only-dark">${dial(hourly, night ? (h) => h >= 21 || h < 4 : peaked ? (h) => h === peak : () => false)}
+        ${f ? `<div class="center"><div class="center-big" style="--fs:${fit(f.fig, 176, 430)}px">${esc(f.fig).replace(' ', '&nbsp;')}</div><div class="center-label">${esc(f.after)}</div></div>` : ''}</div>
       ${f ? `<div class="meter slab only-light${night ? '' : ' no-pie'}" style="--share:${Number(d.nightShare ?? 0).toFixed(4)}">
         ${night ? '<div class="pie" aria-hidden="true"></div>' : ''}
-        <div><div class="pct" style="--fs:${fit(f.fig, 176, night ? 400 : 700)}px">${f.fig.replace(' ', '&nbsp;')}</div><div class="after">${night ? 'of your hours<br>came 9 PM to 4 AM' : 'your peak hour'}</div></div></div>` : ''}
-      <p class="reason"><b>${esc(d.reason)}.</b> <span class="tagline">${esc(d.tagline ?? '')}</span></p>`;
+        <div><div class="pct" style="--fs:${fit(f.fig, 176, night ? 400 : 700)}px">${esc(f.fig).replace(' ', '&nbsp;')}</div><div class="after">${night ? 'of your hours<br>came 9 PM to 4 AM' : peaked ? 'your peak hour' : esc(f.after)}</div></div></div>` : ''}
+      <p class="reason">${f && `${f.fig} ${f.after}` === d.reason ? '' : `<b>${esc(d.reason)}.</b> `}<span class="tagline">${esc(d.tagline ?? '')}</span></p>`;
   },
 
   share: (d, _names, year) => `<h1 class="title">My <span class="kw">${year}</span><br>in code.</h1>
@@ -285,10 +289,10 @@ const BODY: Record<Card['id'], Body> = {
         ? `<div><b>${n(d.commits ?? 0)}</b><span>commits</span></div>
       <div><b>${big(d.linesAdded)}</b><span>lines</span></div>
       <div><b>${n(d.activeDays ?? 0)}</b><span>days with code</span></div>`
-        : `<div><b>${n(Math.round(d.hours))}</b><span>hours</span></div>
+        : `<div><b>${n(Math.round(d.hours))}</b><span>agent hours</span></div>
       <div><b>${big(d.linesAdded)}</b><span>lines</span></div>
       <div><b>${big(d.tokens)}</b><span>tokens</span></div>`}
-      <div><b>${n(d.streak)}</b><span>day streak</span></div>
+      ${d.streak > 2 || (!d.hours && !d.tokens) ? `<div><b>${n(d.streak)}</b><span>day streak</span></div>` : `<div><b>${n(d.activeDays ?? 0)}</b><span>active days</span></div>`}
     </div>
     ${d.archetype ? `<p class="badge"><span>${esc(d.archetype)}</span></p>` : ''}
     ${d.topAgent ? `<p class="lede">Mostly with <b>${esc(AGENT[d.topAgent] ?? d.topAgent)}</b>.</p>` : ''}`,
@@ -304,10 +308,11 @@ const sourceName = (id: string) => SOURCE[id.split(':')[0]] ?? id;
 const fmtSince = (d: string) => new Date(d.slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 /** "Claude Code since Jan 2, Codex since Mar 1, git since Jan 2", dot-separated. Several folders of one agent merge into one item. */
-/** The archetype card's big figure: the night share for the night archetype, else the peak hour. With no hours at
- *  all there is no peak, so null: the card hides the figure rather than show 12 AM. */
-export function archetypeFigure(d: { name: string; hourly?: number[]; nightShare?: number }): { fig: string; after: string; night: boolean } | null {
+/** The archetype card's big figure: the number that earned the name. A report from before 0.2.0 has none, so it keeps
+ *  the peak hour; with no hours at all there is no peak, and the card hides the figure rather than show 12 AM. */
+export function archetypeFigure(d: { name: string; hourly?: number[]; nightShare?: number; figure?: { fig: string; after: string } }): { fig: string; after: string; night: boolean } | null {
   if (d.name === 'Night Shift Architect') return { fig: pct(d.nightShare ?? 0), after: '9 PM to 4 AM', night: true };
+  if (d.figure) return { ...d.figure, night: false };
   const hourly = d.hourly ?? [];
   const max = Math.max(0, ...hourly);
   if (!(max > 0)) return null;
@@ -351,7 +356,7 @@ export function fitCard(el: HTMLElement): void {
 }
 
 /** One 1080x1920 card. pos drives the story progress bar and the NN / NT counter. scope labels the year card of a split report. */
-export function renderCard(card: Card, names: NameMap, year: number, sources?: string, pos?: CardPos, icons: ProjectIcons = {}, scope?: string): HTMLElement {
+export function renderCard(card: Card, names: NameMap, year: number, pos?: CardPos, icons: ProjectIcons = {}, scope?: string): HTMLElement {
   const el = document.createElement('section');
   const night = card.id === 'archetype' && card.data.name === 'Night Shift Architect';
   el.className = `card act-${card.act} card-${card.id}${night ? ' is-night' : ''}`;
@@ -365,7 +370,7 @@ export function renderCard(card: Card, names: NameMap, year: number, sources?: s
     <div class="body">${BODY[card.id](card.data as D, names, year, icons)}</div>
     <footer class="foot">
       ${card.coverage ? `<p class="coverage">${segments(card.coverage)}</p>` : ''}
-      ${card.id === 'share' && sources ? `<p class="coverage sources">${segments(sources)}</p>` : ''}
+      ${card.id === 'share' ? `<p class="way-in"><span>Get yours</span><b>npx @626labs/code-wrap</b></p>` : ''}
       <div class="sig"><span>626 Labs</span><span>${pos ? `${two(pos.index + 1)} / ${two(pos.total)}` : ''}</span></div>
     </footer>`;
   return el;

@@ -8,7 +8,13 @@ it('a non-night archetype with an all-zero hourly shows no peak figure', () => {
   expect(archetypeFigure({ name: 'Weekend Warrior', nightShare: 0 })).toBeNull();
 });
 
-it('a non-night archetype with hours shows its peak hour', () => {
+it('an archetype shows the number that earned it', () => {
+  const h = zeros.slice(); h[14] = 30;
+  expect(archetypeFigure({ name: 'Release Machine', hourly: h, nightShare: 0, figure: { fig: '5', after: 'releases a month' } }))
+    .toEqual({ fig: '5', after: 'releases a month', night: false });
+});
+
+it('a report from before 0.2.0 has no figure, so it keeps the peak hour', () => {
   const h = zeros.slice(); h[14] = 30;
   expect(archetypeFigure({ name: 'Weekend Warrior', hourly: h, nightShare: 0 })).toEqual({ fig: '2 PM', after: 'peak hour', night: false });
 });

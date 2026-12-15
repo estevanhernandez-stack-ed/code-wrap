@@ -21,6 +21,7 @@ export interface CollectOptions {
   decisionsFile?: string;         // 626 dashboard decisions export; unset = not read
   keepNames?: boolean;            // CLI --keep-names: keep personal names in the file
   onStats?: (s: { defaulted: number; defaultTag: Tag }) => void;  // counts of untagged projects, no names
+  onUntagged?: (names: string[]) => void;   // the untagged projects by name: local use only, never written
   onWall?: (s: { wall: boolean; untaggedHomes: string[]; keepWorkNames: boolean }) => void;  // tenant wall status; homes by last path segment only
   keepWorkNames?: boolean;        // CLI --keep-work-names (or cfg.keepWorkNames): real work names go to the local work-names map
   workNamesPath?: string | null;  // where the local id -> real work name map goes; unset or null = do not write
@@ -152,6 +153,7 @@ export async function collect(o: CollectOptions): Promise<EventsFile> {
     writeIconMap(found, o.iconsPath, [...[...drop].filter((id) => !(id in real)), ...gone]);
   }
   o.onStats?.({ defaulted: projects.defaultedCount(), defaultTag: projects.defaultedTag() });
+  o.onUntagged?.(projects.defaultedNames());
   o.onWall?.({ wall, untaggedHomes, keepWorkNames: o.keepWorkNames === true || cfg.keepWorkNames === true });
   return { version: 1, host: hostLabel(o.host ?? hostname()), year: o.year, generatedAt: new Date().toISOString(),
     sources: statuses, events: scrubbed, excluded: projects.excludedIds().sort(), wall };

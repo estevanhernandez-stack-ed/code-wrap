@@ -89,3 +89,13 @@ it('keeps usage-day events from two vaults for the same agent and day, and colla
   const m = mergeEvents([file('neb', [u('aaaaaaaaaaaa')], '2026-03-01T00:00:00Z'), file('dunder', [u('bbbbbbbbbbbb'), u('aaaaaaaaaaaa')], '2026-03-01T00:00:00Z')]);
   expect(m.events).toHaveLength(2);
 });
+
+it('a commit on the default branch on any machine is on it; knowing beats not knowing', () => {
+  const on = (v?: boolean): Event => ({ ...commit('abc'), ...(v === undefined ? {} : { onDefault: v }) }) as Event;
+  const at = '2026-03-01T10:00:00.000Z';
+  const got = (...v: (boolean | undefined)[]) => (mergeEvents(v.map((x, i) => file(`h${i}`, [on(x)], at))).events[0] as Extract<Event, { kind: 'commit' }>).onDefault;
+  expect(got(false, true)).toBe(true);
+  expect(got(true, false)).toBe(true);
+  expect(got(undefined, false)).toBe(false);
+  expect(got(undefined, undefined)).toBeUndefined();
+});

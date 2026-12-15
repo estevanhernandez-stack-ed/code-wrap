@@ -55,6 +55,7 @@ Options:
   --decisions <f>   626 dashboard decisions export (JSON)
   --reach <file>    crunch, run: add the reach card from a reach file
   --site <url>      reach: Search Console property to read (repeatable; default every verified one)
+  --untagged        sources: list by name the projects that have no tag
   --help`;
 
 export type CliValues = ReturnType<typeof parseArgs>['values'];
@@ -119,8 +120,15 @@ export const nothingFound = (year: number) => [
   'To see what each source found: code-wrap sources',
 ].join('\n');
 
+/** Said on every run that leaves projects untagged as personal: an employer repo nobody tagged shows by its real name. */
+const untaggedNote = (s: { defaulted: number; defaultTag: string }, print: Print, roots: string[]) => {
+  if (!s.defaulted || s.defaultTag !== 'personal') return;
+  print(`${s.defaulted} ${s.defaulted === 1 ? 'project has' : 'projects have'} no tag, so ${s.defaulted === 1 ? 'it counts' : 'they count'} as personal and can show by name. Any employer work in there? List them with: npx @626labs/code-wrap sources --untagged${roots.map((r) => ` --root "${r}"`).join('')}`);
+};
+
 commands.collect = async (_rest, v, print) => {
-  const o = collectOpts(v);
+  let stats = { defaulted: 0, defaultTag: 'personal' as string };
+  const o = { ...collectOpts(v), onStats: (s: typeof stats) => { stats = s; } };
   const f = await collect(o);
   const out = (v.out as string) ?? `events-${f.host}-${f.year}.json`;
   writeFileSync(out, JSON.stringify(f));
@@ -128,6 +136,7 @@ commands.collect = async (_rest, v, print) => {
   print(o.keepNames || o.cfg.maskNames === false
     ? `Wrote ${out}: ${f.events.length} events. Personal project names are not masked: this file holds your real personal project names. Work names stay masked. Move it with care and keep it to yourself. Change the machine label with --host.`
     : `Wrote ${out}: ${f.events.length} events. Project names are masked; real names stay in ~/.code-wrap/names.json. It still holds times; keep it to yourself. Change the machine label with --host.`);
+  untaggedNote(stats, print, list(v.root));
   return 0;
 };
 commands.merge = async (rest, v, print) => {
@@ -230,7 +239,8 @@ function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: stri
   const clean: EventsFile = { ...f, events, sources: scope === 'all' ? f.sources : scopedSources(events) };
   const metrics = computeMetrics(clean, tz);
   o.onMetrics?.(metrics);
-  const r = buildReport(metrics, { scope, revealWork });
+  const titles = o.decisionsPath && scope !== 'work' ? readDecisionTitles(o.decisionsPath, f.year, tz, o.cfg ?? loadConfig()) : [];
+  const r = buildReport(metrics, { scope, revealWork, hasDecisionTitles: titles.length > 0 });
   if (o.reachPath) {
     const rc = reachCard(readReach(o.reachPath), f.year, scope);
     if (rc) {
@@ -241,7 +251,7 @@ function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: stri
   }
   r.standIns = r.names.filter((n) => standInNames.has(n));
   r.projectIcons = embedIcons(r, unmasked, workIds, o.iconsPath);
-  if (o.decisionsPath && scope !== 'work') r.decisionTitles = readDecisionTitles(o.decisionsPath, f.year, tz, o.cfg ?? loadConfig());
+  r.decisionTitles = titles;
   const path = o.out ?? reportName(f.year, scope);
   writeFileSync(path, JSON.stringify(r, null, 2));
   return { path, standIns: standIn.size, icons: Object.keys(r.projectIcons).length, year: f.year,
@@ -281,11 +291,13 @@ const vaultSkips = (s: SourceStatus) => s.rootsExcluded === undefined && s.roots
 commands.sources = async (_rest, v, print) => {
   let stats = { defaulted: 0, defaultTag: 'personal' as string };
   let wall = { wall: false, untaggedHomes: [] as string[], keepWorkNames: false };
+  let untagged: string[] = [];
   const opts = collectOpts(v);
-  const f = await collect({ ...opts, namesPath: null, workNamesPath: null, iconsPath: null, onStats: (s) => { stats = s; }, onWall: (w) => { wall = w; } });
+  const f = await collect({ ...opts, namesPath: null, workNamesPath: null, iconsPath: null, onStats: (s) => { stats = s; }, onWall: (w) => { wall = w; }, onUntagged: (n) => { untagged = n; } });
   for (const s of f.sources)
     print(`${s.name.padEnd(28)} ${s.status.padEnd(10)} ${String(s.events).padStart(8)} events  since ${s.earliest?.slice(0, 10) ?? '-'}${s.badLines ? `  (${s.badLines} unreadable lines)` : ''}${vaultSkips(s)}`);
-  if (stats.defaulted) print(`${stats.defaulted} projects have no tag and count as ${stats.defaultTag}. Tag them in config.json, or run collect with --work-surface on a work machine.`);
+  if (stats.defaulted) print(`${stats.defaulted} projects have no tag and count as ${stats.defaultTag}. Tag them in config.json, or run collect with --work-surface on a work machine.${v.untagged ? '' : ' List them with --untagged.'}`);
+  if (v.untagged) for (const n of untagged) print(`  ${n}`);
   // Homes by their last path segment only, never the full path.
   if (wall.wall) print('Tenant wall: proper. Every agent home found is tagged, so --scope personal and --scope work are available.');
   else if (wall.untaggedHomes.length) print(`Tenant wall: not set. Untagged homes: ${wall.untaggedHomes.join(', ')}. Add each to config.json as "homes": { "<full path of the home>": "work" } (or "personal" or "excluded").`);
@@ -322,7 +334,8 @@ function watchExit(print: Print): void {
 }
 
 async function openReport(reportPath: string, v: CliValues, print: Print): Promise<number> {
-  const s = await serve({ reportPath, pageDir: pageDir(), port: v.port ? Number(v.port) : undefined, ffmpeg: hasFfmpeg(), video: videoHandler(reportPath) });
+  const s = await serve({ reportPath, pageDir: pageDir(), port: v.port ? Number(v.port) : undefined, ffmpeg: hasFfmpeg(),
+    voice: !!process.env.ELEVENLABS_API_KEY?.trim(), video: videoHandler(reportPath) });
   print(`Your Wrapped is at ${s.url} (this machine only). Ctrl+C to stop.`);
   if (!v['no-browser']) openBrowser(s.url);
   watchExit(print);
@@ -355,7 +368,8 @@ commands.open = async (rest, v, print) => {
 commands.run = async (_rest, v, print) => {
   const scope = scopeOf(v);
   if (!scope) { print(BAD_SCOPE); return 2; }
-  const o = collectOpts(v);
+  let stats = { defaulted: 0, defaultTag: 'personal' as string };
+  const o = { ...collectOpts(v), onStats: (s: typeof stats) => { stats = s; } };
   const dir = join(dataHome(), String(o.year));
   const f = await collect(o);
   if (!f.events.length && !list(v.with).length) { print(nothingFound(o.year)); return 1; }
@@ -374,6 +388,7 @@ commands.run = async (_rest, v, print) => {
   earlyYearHint(v, o.year, print);
   print(`Wrote ${done.path}`);
   if (done.realNames) print(REAL_NAMES);
+  untaggedNote(stats, print, list(v.root));
   return openReport(done.path, v, print);
 };
 
@@ -383,7 +398,7 @@ export async function main(argv: string[], print: Print = console.log): Promise<
     options: {
       year: { type: 'string' }, root: { type: 'string', multiple: true },
       'config-dir': { type: 'string', multiple: true }, out: { type: 'string' },
-      decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'keep-work-names': { type: 'boolean' }, scope: { type: 'string' }, 'work-names': { type: 'string', multiple: true }, 'work-surface': { type: 'boolean' }, 'no-icons': { type: 'boolean' }, 'debug-archetypes': { type: 'boolean' }, help: { type: 'boolean' },
+      decisions: { type: 'string' }, host: { type: 'string' }, 'keep-names': { type: 'boolean' }, 'keep-work-names': { type: 'boolean' }, scope: { type: 'string' }, 'work-names': { type: 'string', multiple: true }, 'work-surface': { type: 'boolean' }, 'no-icons': { type: 'boolean' }, untagged: { type: 'boolean' }, 'debug-archetypes': { type: 'boolean' }, help: { type: 'boolean' },
       names: { type: 'string', multiple: true }, tz: { type: 'string' },
       port: { type: 'string' }, 'no-browser': { type: 'boolean' }, with: { type: 'string', multiple: true },
       reach: { type: 'string' }, site: { type: 'string', multiple: true },

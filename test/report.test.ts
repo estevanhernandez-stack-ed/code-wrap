@@ -38,7 +38,7 @@ it('skips cards without data and states coverage', () => {
 it('busiest narration uses the whole day hours and never names a project', () => {
   const r = buildReport(computeMetrics(f, 'UTC'));
   const b = r.cards.find((c) => c.id === 'busiest');
-  expect(b?.narration).toMatch(/^Your biggest day was \w+ \d+: [\d.]+ hours\.$/);
+  expect(b?.narration).toMatch(/^Your biggest day was \w+ \d+: [\d.]+ hours? with an agent running\.$/);
   expect(b?.narration).not.toContain('top project');
 });
 
@@ -77,4 +77,38 @@ it('the archetype narration says "an" where English does', () => {
   const say = (over: object) => buildReport({ ...m, nightShare: 0, weekendShare: 0, projects: [], ...over }).cards.find((c) => c.id === 'archetype')?.narration;
   expect(say({ agentHours: { claude: 50, codex: 50 } })).toBe('You are an Agent Juggler.');
   expect(say({ tagsPerActiveMonth: 9 })).toBe('You are a Release Machine.');
+});
+
+it('a small year is told what happened, in the singular, and never what did not', () => {
+  const git: EventsFile = { ...f, sources: [], events: [{ kind: 'commit', sha: 'a', at: '2026-06-01T09:00:00Z', project: P, added: 12, deleted: 0, excludedAsImport: false, files: 1 }] };
+  const r = buildReport(computeMetrics(git, 'UTC'));
+  expect(r.cards.find((c) => c.id === 'year')?.narration).toBe('12 lines in 1 commit, over 1 day with code.');
+  expect(r.cards.find((c) => c.id === 'ships')?.narration).toBe('1 commit.');
+});
+
+it('a streak card starts at three days', () => {
+  const m = computeMetrics(f, 'UTC');
+  const ids = (days: number) => buildReport({ ...m, streak: { days, start: '2026-06-01', end: '2026-06-03' } }).cards.map((c) => c.id);
+  expect(ids(2)).not.toContain('streak');
+  expect(ids(3)).toContain('streak');
+});
+
+it('decisions get their own card only with titles to show; otherwise they join the ships card', () => {
+  const m = { ...computeMetrics(f, 'UTC'), commits: 5, decisions: { count: 87, picks: [] } };
+  const folded = buildReport(m), own = buildReport(m, { hasDecisionTitles: true });
+  expect(folded.cards.map((c) => c.id)).not.toContain('decisions');
+  expect(folded.cards.find((c) => c.id === 'ships')?.data.decisions).toBe(87);
+  expect(own.cards.map((c) => c.id)).toContain('decisions');
+  expect(own.cards.find((c) => c.id === 'ships')?.data.decisions).toBeUndefined();
+  expect(buildReport({ ...m, commits: 0 }).cards.map((c) => c.id)).toContain('decisions');   // nowhere to fold into
+});
+
+it('novels come from what the agents wrote, not from prompts and cache', () => {
+  const t2 = buildReport({ ...computeMetrics(f, 'UTC'), tokens: 900_000_000, tokensOut: 1_200_000 }).cards.find((c) => c.id === 'tokens')!;
+  expect(t2.data.novels).toBe(10);
+});
+
+it('a source and its coverage line name the same local day', () => {
+  const late = { ...f, sources: [{ ...f.sources[0], earliest: '2026-11-05T03:00:00.000Z' }] };   // still Nov 4 in Chicago
+  expect(buildReport(computeMetrics(late, 'America/Chicago')).sources[0].since).toBe('2026-11-04');
 });

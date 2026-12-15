@@ -133,3 +133,13 @@ it('a project re-tagged work is removed from names.json', async () => {
     cfg: cfg([t], { tags: { folders: {}, repos: { 'late-work': 'excluded' } } }) });
   expect(readNameMap(namesPath)).toEqual({});
 });
+
+it('names the untagged projects for the owner, and only those', async () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-untagged-'));
+  for (const n of ['one-repo', 'two-repo', 'three-repo']) makeRepo(join(t, n), commitOf(n));
+  let got: string[] = [];
+  const f = await collect({ year: 2026, tz: 'UTC', homes: empty, extraReaders: [], namesPath: null, onUntagged: (n) => { got = n; },
+    cfg: cfg([t], { tags: { folders: {}, repos: { 'three-repo': 'work' } } }) });
+  expect(got).toEqual(['one-repo', 'two-repo']);
+  expect(JSON.stringify(f)).not.toContain('one-repo');
+});

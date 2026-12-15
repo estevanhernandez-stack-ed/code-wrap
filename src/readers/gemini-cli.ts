@@ -100,7 +100,8 @@ export async function* readGeminiCli(tmp: string | undefined, year: number, tz: 
         else if (type === 'gemini') {
           const t = obj(m, 'tokens');
           ev = { kind: 'turn', ...base, prompt: false, model: str(m, 'model') ?? 'gemini', key: `gemini:${session}:a:${str(m, 'id') ?? at}`,
-            tokensIn: t ? num(t, 'input') : 0, tokensOut: t ? num(t, 'output') + num(t, 'thoughts') : 0 };
+            tokensIn: t ? Math.max(0, num(t, 'input') - num(t, 'cached')) : 0,   // input includes the cached part
+            tokensOut: t ? num(t, 'output') + num(t, 'thoughts') : 0 };
         }
         const out = ev && emit(ev);
         if (out) yield out;

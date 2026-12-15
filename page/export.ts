@@ -1,7 +1,7 @@
 import { toBlob } from 'html-to-image';
 import { zipSync } from 'fflate';
 import type { Card, WrappedReport } from '../src/crunch/types.js';
-import { renderCard, fitCard, sourcesLine, type CardPos, type NameMap, type ProjectIcons } from './cards.js';
+import { renderCard, fitCard, type CardPos, type NameMap, type ProjectIcons } from './cards.js';
 import type { ReviewResult } from './review.js';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -29,7 +29,7 @@ export async function cardPng(card: Card, names: NameMap, r: Pick<WrappedReport,
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:-20000px;top:0;width:1080px;height:1920px;pointer-events:none;';
   host.setAttribute('aria-hidden', 'true');
-  const el = renderCard(card, names, r.year, sourcesLine(r), pos, icons, r.scope);
+  const el = renderCard(card, names, r.year, pos, icons, r.scope);
   host.append(el);
   document.body.append(host);
   // Test hook, same gate as __exportPreview: which theme the off-screen card actually resolves to.
@@ -48,6 +48,12 @@ export async function cardPng(card: Card, names: NameMap, r: Pick<WrappedReport,
 const pngOf = (r: WrappedReport, x: ReviewResult, i: number) =>
   cardPng(r.cards[i], x.names, r, { index: i, total: r.cards.length }, x.icons);
 
+/** The report in video order: the archetype opens it, because most people watch a few seconds and it sat near the end. */
+export function videoOrder(r: WrappedReport): WrappedReport {
+  const a = r.cards.filter((c) => c.id === 'archetype');
+  return { ...r, cards: [...a, ...r.cards.filter((c) => c.id !== 'archetype')] };
+}
+
 /** Every reviewed card as NN-<cardId>.png in one zip: names already mapped, icons and the pick applied. */
 async function zipCards(x: ReviewResult): Promise<Blob> {
   const r = x.report;
@@ -64,7 +70,7 @@ export async function exportAll(x: ReviewResult) {
 /** The same zip, posted to the CLI, which builds a narrated mp4 with ffmpeg. The server never re-renders a card,
  *  so what the review screen decided is all it sees. A failure throws the server's plain-text message. */
 export async function exportNarrated(x: ReviewResult) {
-  const res = await fetch('./api/video', { method: 'POST', headers: { 'content-type': 'application/zip' }, body: await zipCards(x) });
+  const res = await fetch('./api/video', { method: 'POST', headers: { 'content-type': 'application/zip' }, body: await zipCards({ ...x, report: videoOrder(x.report) }) });
   if (!res.ok) throw new Error(await res.text());
   download(await res.blob(), `code-wrap-${x.report.year}-narrated.mp4`);
 }

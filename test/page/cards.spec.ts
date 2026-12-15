@@ -24,9 +24,7 @@ test('every card renders and matches its snapshot (dark)', async ({ page }) => {
     await expect(page.locator('#pos')).toHaveText(`${i + 1} / ${count}`);
     await expect(card.locator('.sig')).toContainText(`${String(i + 1).padStart(2, '0')} / ${String(count).padStart(2, '0')}`);
     if (id === 'share') {
-      await expect(card.locator('.sources')).toContainText('Claude Code since Jan 2');
-      await expect(card.locator('.sources')).not.toContainText('claude:');
-      await expect(card.locator('.sources')).not.toContainText('2026-');
+      await expect(card.locator('.way-in')).toContainText('npx @626labs/code-wrap');
     }
     await expect(card).toHaveScreenshot(shot(i, id!), { maxDiffPixelRatio: 0.01 });
     if (i < count - 1) await page.click('#next');
@@ -241,12 +239,12 @@ test('personal scope says Personal; all and older scope-less reports show no lab
   await expect(page.locator('#stage .card .scope')).toHaveCount(0);
 });
 
-test('a git-only year leads with lines, commits and days, and lists only the sources it read', async ({ page }) => {
+test('a git-only year leads with lines, commits and days, and the export dialog lists only the sources it read', async ({ page }) => {
   await page.route('**/wrapped.json', async (route) => {
     const r = await (await route.fetch()).json();
     const year = r.cards.find((c: any) => c.id === 'year');
     const share = r.cards.find((c: any) => c.id === 'share');
-    Object.assign(year.data, { hours: 0, workWeeks: 0, tokens: 0, prompts: 0, agentShare: null, commits: 412, activeDays: 133 });
+    Object.assign(year.data, { hours: 0, tokens: 0, prompts: 0, commits: 412, activeDays: 133 });
     Object.assign(share.data, { hours: 0, tokens: 0, commits: 412, activeDays: 133, topAgent: null });
     r.cards = [year, share];
     r.sources = [{ name: 'claude', status: 'not-found', events: 0 }, { name: 'git', status: 'read', since: '2026-01-03', events: 412 }];
@@ -259,11 +257,51 @@ test('a git-only year leads with lines, commits and days, and lists only the sou
   await expect(yearCard).toContainText('412');
   await expect(yearCard).toContainText('commits');
   await expect(yearCard).toContainText('days with code');
-  await expect(yearCard).not.toContainText('hours with an agent');
+  await expect(yearCard).not.toContainText('hours an agent was running');
   await page.click('#next');
   const shareCard = page.locator('#stage .card');
   await expect(shareCard).toContainText('days with code');
   await expect(shareCard).not.toContainText('tokens');
-  await expect(shareCard).not.toContainText('not found');
-  await expect(shareCard).toContainText('git since Jan 3');
+  await page.click('#export');
+  await expect(page.locator('#review-sources')).toHaveText('Read for this report: git since Jan 3.');
+});
+
+test('Hide names swaps every project name on screen for an alias, and the pick survives a reload', async ({ page }) => {
+  await page.route('**/wrapped.json', async (route) => {
+    const r = await (await route.fetch()).json();
+    const p = r.cards.find((c: any) => c.id === 'projects');
+    p.data.top[0].project.name = 'acme-secret-app';
+    r.names = ['acme-secret-app'];
+    r.standIns = [];
+    r.cards = [p];
+    await route.fulfill({ json: r });
+  });
+  await withTheme(page, 'dark');
+  await page.goto('/');
+  await ready(page);
+  const card = page.locator('#stage .card');
+  await expect(card).toContainText('acme-secret-app');
+  await page.click('#names');
+  await expect(card).not.toContainText('acme-secret-app');
+  await expect(page.locator('#names')).toHaveText('Show names');
+  await page.reload();
+  await ready(page);
+  await expect(card).not.toContainText('acme-secret-app');
+  await page.click('#names');
+  await expect(card).toContainText('acme-secret-app');
+});
+
+test('the ships card shows only what happened', async ({ page }) => {
+  await page.route('**/wrapped.json', async (route) => {
+    const r = await (await route.fetch()).json();
+    const s = r.cards.find((c: any) => c.id === 'ships');
+    s.data = { commits: 1, prs: 0, tags: 1 };
+    r.cards = [s];
+    await route.fulfill({ json: r });
+  });
+  await withTheme(page, 'dark');
+  await page.goto('/');
+  await ready(page);
+  await expect(page.locator('#stage .card .unit')).toHaveText('commit');
+  await expect(page.locator('#stage .card .ledger li')).toHaveText(['1release tagged']);
 });

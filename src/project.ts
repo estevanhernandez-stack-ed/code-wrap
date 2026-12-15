@@ -81,6 +81,11 @@ export class ProjectResolver {
 
   /** Projects that resolved with no explicit tag and took the default. Count only, never names. */
   defaultedCount(): number { let n = 0; for (const id of this.defaulted) if (!this.explicitIds.has(id)) n++; return n; }
+  /** The same projects by name, for the owner's own terminal and only when asked. */
+  defaultedNames(): string[] {
+    const open = new Set([...this.defaulted].filter((id) => !this.explicitIds.has(id)));
+    return [...new Set([...this.byCwd.values()].filter((p) => open.has(p.id)).map((p) => p.name))].sort((a, b) => a.localeCompare(b));
+  }
   defaultedTag(): Tag { return this.cfg.defaultTag ?? 'personal'; }
   excludedIds(): string[] { return [...this.excluded]; }
   repoRoots(): string[] { return [...this.roots]; }

@@ -196,3 +196,45 @@ it('a lightweight tag, or one a release bot made, belongs to the author of the t
   const { ev } = await run([repo]);
   expect(ev.filter((e) => e.kind === 'tag').map((e) => (e as Extract<Event, { kind: 'tag' }>).name).sort()).toEqual(['mine-bot', 'mine-bot-commit', 'mine-light']);
 });
+
+it('a squashed branch left behind does not count its lines twice; work nobody merged still counts', async () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-git-'));
+  const repo = makeRepo(join(t, 'r'), [{ at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.ts': lines(2) } }]);
+  const { writeFileSync } = await import('node:fs');
+  await g(repo, ['checkout', '-q', '-b', 'feat']);
+  writeFileSync(join(repo, 'f.ts'), lines(40));
+  await g(repo, ['add', '-A']);
+  await g(repo, ['commit', '-q', '-m', 'work'], ENV('2026-03-02T10:00:00Z'));
+  expect(commitsOf((await run([repo])).ev).map((c) => [c.added, c.onDefault]).sort()).toEqual([[2, true], [40, false]]);
+  await g(repo, ['checkout', '-q', 'main']);
+  await g(repo, ['merge', '--squash', '-q', 'feat']);
+  await g(repo, ['commit', '-q', '-m', 'feat (#3)'], ENV('2026-03-03T10:00:00Z'));
+  const c = commitsOf((await run([repo])).ev);
+  expect(c).toHaveLength(3);
+  expect(c.filter((x) => x.onDefault).reduce((a, x) => a + x.added, 0)).toBe(42);
+  // A repo whose default branch holds nothing of the user's: there is nothing to count twice.
+  const other = makeRepo(join(t, 'o'), [{ at: '2026-03-01T10:00:00Z', email: 'mate@example.com', files: { 'a.ts': lines(2) } }]);
+  await g(other, ['checkout', '-q', '-b', 'mine']);
+  writeFileSync(join(other, 'm.ts'), lines(7));
+  await g(other, ['add', '-A']);
+  await g(other, ['commit', '-q', '-m', 'mine'], ENV('2026-03-02T10:00:00Z'));
+  expect(commitsOf((await run([other])).ev).map((x) => [x.added, x.onDefault])).toEqual([[7, true]]);
+});
+
+it('reading a partial clone fetches nothing: its commits count, with no lines', async () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-git-'));
+  const src = makeRepo(join(t, 'src'), [
+    { at: '2026-03-01T10:00:00Z', email: 'me@example.com', files: { 'a.ts': lines(2) } },
+    { at: '2026-03-02T10:00:00Z', email: 'me@example.com', files: { 'a.ts': lines(9) } }]);
+  await g(src, ['config', 'uploadpack.allowFilter', 'true']);
+  const { pathToFileURL } = await import('node:url');
+  const part = join(t, 'part');
+  await g(t, ['clone', '-q', '--filter=blob:none', '--no-checkout', pathToFileURL(src).href, part]);
+  const missing = async () => (await g(part, ['rev-list', '--objects', '--all', '--missing=print'], { ...process.env, GIT_NO_LAZY_FETCH: '1' })).split('\n').filter((l) => l.startsWith('?')).length;
+  const before = await missing();
+  expect(before).toBeGreaterThan(0);
+  const { ev, st } = await run([part]);
+  expect(await missing()).toBe(before);
+  expect(st.status).toBe('read');
+  expect(commitsOf(ev)).toHaveLength(2);
+});

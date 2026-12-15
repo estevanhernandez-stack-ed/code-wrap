@@ -37,7 +37,7 @@ it('reads prompts, replies and tokens from a .json chat', async () => {
     messages: [user('2026-03-30T16:45:00Z', 'secret'), gem('2026-03-30T16:45:30Z'), { id: 'i', timestamp: '2026-03-30T16:46:00Z', type: 'info', content: 'x' }] }));
   const { st, ev } = await run(t);
   expect(ev.map((e) => e.prompt)).toEqual([true, false]);
-  expect(ev[1]).toMatchObject({ agent: 'gemini', model: 'gemini-2.5-pro', tokensIn: 100, tokensOut: 25, session: 's1' });
+  expect(ev[1]).toMatchObject({ agent: 'gemini', model: 'gemini-2.5-pro', tokensIn: 50, tokensOut: 25, session: 's1' });   // 100 in, 50 of them cached
   expect(ev[0].project.name).toBe('demo');
   expect(JSON.stringify(ev)).not.toContain('secret');
   expect(st[0]).toMatchObject({ name: 'gemini', status: 'read', events: 2, earliest: '2026-03-30T16:45:00.000Z' });

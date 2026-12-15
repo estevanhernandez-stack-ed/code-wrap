@@ -9,30 +9,29 @@ const ready = async (page: Page) => {
   await page.locator('#stage .card').waitFor();
   await page.evaluate(() => document.fonts.ready);
 };
+/** The test server has no voice key, so the page is told there is one; the render it makes stays silent. */
+const withCaps = (page: Page, caps: { ffmpeg: boolean; voice: boolean }) => page.route('**/api/caps', (route) => route.fulfill({ json: caps }));
 const OUT = 'test-results/narrated-eyeball';
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('ffprobe', ['-version']).status === 0;
 
-test('the narrated button shows only when caps report ffmpeg', async ({ page }) => {
+test('the narrated button shows only when caps report ffmpeg and a voice', async ({ page }) => {
   await withTheme(page, 'dark');
-  await page.goto('/');
-  await ready(page);
-  await page.click('#export');
-  await expect(page.locator('#review-narrated')).toBeVisible();
-  await expect(page.locator('#review-narrated')).toHaveText('Narrated video (ffmpeg)');
-  await page.click('#review-cancel');
-
-  await page.route('**/api/caps', (route) => route.fulfill({ json: { ffmpeg: false } }));
-  await page.goto('/');
-  await ready(page);
-  await page.click('#export');
-  await expect(page.locator('#review-narrated')).toBeHidden();
-  await expect(page.locator('#review-video')).toBeVisible();
+  for (const caps of [{ ffmpeg: true, voice: true }, { ffmpeg: true, voice: false }, { ffmpeg: false, voice: true }]) {
+    await page.unroute('**/api/caps');
+    await withCaps(page, caps);
+    await page.goto('/');
+    await ready(page);
+    await page.click('#export');
+    await expect(page.locator('#review-video')).toBeVisible();
+    await expect(page.locator('#review-narrated')).toBeVisible({ visible: caps.ffmpeg && caps.voice });
+  }
 });
 
 test('narrated export posts the reviewed zip and downloads an mp4 of the right length', async ({ page }) => {
   test.skip(!hasFfmpeg, 'ffmpeg not on PATH');
   test.setTimeout(180_000);
   await withTheme(page, 'dark');
+  await withCaps(page, { ffmpeg: true, voice: true });
   await page.goto('/');
   await ready(page);
   const ids: string[] = await page.evaluate(() => (window as any).__report.cards.map((c: any) => c.id));
@@ -65,6 +64,7 @@ test('narrated export posts the reviewed zip and downloads an mp4 of the right l
 
 test('a server failure shows its plain message and frees Export', async ({ page }) => {
   await withTheme(page, 'dark');
+  await withCaps(page, { ffmpeg: true, voice: true });
   await page.route('**/api/video', (route) => route.fulfill({ status: 500, contentType: 'text/plain', body: 'narration failed: HTTP 401' }));
   await page.goto('/');
   await ready(page);
@@ -78,6 +78,7 @@ test('a server failure shows its plain message and frees Export', async ({ page 
 
 test('an unrecognized server reply gets the generic line', async ({ page }) => {
   await withTheme(page, 'dark');
+  await withCaps(page, { ffmpeg: true, voice: true });
   await page.route('**/api/video', (route) => route.fulfill({ status: 403, contentType: 'text/plain', body: 'forbidden' }));
   await page.goto('/');
   await ready(page);

@@ -24,7 +24,7 @@ it('binds loopback and serves page, report and caps', async () => {
   expect(s.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
   expect((await fetch(s.url)).status).toBe(200);
   expect(await (await fetch(s.url + 'wrapped.json')).json()).toEqual({ version: 1 });
-  expect(await (await fetch(s.url + 'api/caps')).json()).toEqual({ ffmpeg: false });
+  expect(await (await fetch(s.url + 'api/caps')).json()).toEqual({ ffmpeg: false, voice: false });
 });
 
 it('never serves a file outside the page folder', async () => {
