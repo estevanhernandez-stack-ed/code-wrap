@@ -2,7 +2,7 @@ import { it, expect, describe, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
-import { loadConfig, strongest, folderTagFor, repoTagFor, type Config } from '../src/config.js';
+import { loadConfig, strongest, folderTagFor, repoTagFor, ConfigError, type Config } from '../src/config.js';
 import { makeRepo } from './helpers/gitrepo.js';
 import { ProjectResolver } from '../src/project.js';
 import { collect } from '../src/collect.js';
@@ -137,4 +137,30 @@ it('keeps using ~/.coding-wrapped from before the rename until a ~/.code-wrap ex
     mkdirSync(join(h, '.code-wrap'));
     expect(dataHome()).toBe(join(h, '.code-wrap'));             // the new folder wins once it exists
   } finally { process.env.HOME = was.HOME; process.env.USERPROFILE = was.USERPROFILE; }
+});
+
+// A tag that is not a tag must stop the run: read as "no tag", it would leave an employer repo personal.
+describe('tag values', () => {
+  const load = (o: object) => { const f = join(mkdtempSync(join(tmpdir(), 'cw-')), 'c.json'); writeFileSync(f, JSON.stringify(o)); return loadConfig(f); };
+
+  it('case and stray spaces do not change what a tag means', () => {
+    const c = load({ tags: { folders: { '/w/client': 'Work' }, repos: { site: ' EXCLUDED ' } }, homes: { '/h/.claude': 'Personal' }, defaultTag: 'WORK' });
+    expect(Object.values(c.tags.folders)).toEqual(['work']);
+    expect(c.tags.repos.site).toBe('excluded');
+    expect(Object.values(c.homes!)).toEqual(['personal']);
+    expect(c.defaultTag).toBe('work');
+  });
+
+  it.each([
+    ['tags.folders', { tags: { folders: { '/w/client': 'wrok' } } }, '"/w/client"'],
+    ['tags.repos', { tags: { repos: { site: 'employer' } } }, '"site"'],
+    ['homes', { homes: { '/h/.claude-work': 'exclude' } }, '"/h/.claude-work"'],
+    ['homes', { homes: { '/h/.claude-work': true } }, '"/h/.claude-work"'],
+    ['defaultTag', { defaultTag: 'excluded' }, 'defaultTag'],
+    ['tags.repos', { tags: { repos: ['site'] } }, 'tags.repos'],
+  ])('an unknown value in %s stops with a message that names it', (where, raw, key) => {
+    expect(() => load(raw)).toThrow(ConfigError);
+    expect(() => load(raw)).toThrow(where);
+    expect(() => load(raw)).toThrow(key);
+  });
 });

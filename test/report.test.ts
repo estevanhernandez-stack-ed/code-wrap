@@ -71,3 +71,10 @@ it('the archetype card carries its tagline, hour profile and night share', () =>
   expect(hourly.reduce((x, y) => x + y, 0)).toBeCloseTo(m.clock.flat().reduce((x, y) => x + y, 0));
   expect(hourly[9]).toBeGreaterThan(0);
 });
+
+it('the archetype narration says "an" where English does', () => {
+  const m = computeMetrics(f, 'UTC');
+  const say = (over: object) => buildReport({ ...m, nightShare: 0, weekendShare: 0, projects: [], ...over }).cards.find((c) => c.id === 'archetype')?.narration;
+  expect(say({ agentHours: { claude: 50, codex: 50 } })).toBe('You are an Agent Juggler.');
+  expect(say({ tagsPerActiveMonth: 9 })).toBe('You are a Release Machine.');
+});

@@ -38,11 +38,10 @@ function claudeHome(name: string, cwd: string, session: string): string {
 }
 const homesOf = (dirs: string[]) => ({ claude: dirs.map((path, i) => ({ path, tag: undefined, label: `h${i}` })), codex: [], antigravity: null, gemini: null });
 
-it('config homes: valid tags kept, an invalid value dropped, a non-object ignored', () => {
-  const ok = loadConfig(cfgFile({ homes: { '/a/work': 'work', '/a/me': 'personal', '/a/x': 'excluded', '/a/bad': 'boss', '/a/n': 3 } }));
+it('config homes: valid tags kept; an invalid value or a non-object stops the run', () => {
+  const ok = loadConfig(cfgFile({ homes: { '/a/work': 'work', '/a/me': 'personal', '/a/x': 'excluded' } }));
   expect(ok.homes).toEqual({ '/a/work': 'work', '/a/me': 'personal', '/a/x': 'excluded' });
-  expect(loadConfig(cfgFile({ homes: 'work' })).homes).toBeUndefined();
-  expect(loadConfig(cfgFile({ homes: ['work'] })).homes).toBeUndefined();
+  for (const homes of [{ '/a/bad': 'boss' }, { '/a/n': 3 }, 'work', ['work']]) expect(() => loadConfig(cfgFile({ homes }))).toThrow(/homes/);
   expect(loadConfig(cfgFile({})).homes).toBeUndefined();
   expect(loadConfig(cfgFile({ keepWorkNames: true })).keepWorkNames).toBe(true);
   expect(loadConfig(cfgFile({ keepWorkNames: 'yes' })).keepWorkNames).toBeUndefined();

@@ -1,5 +1,5 @@
 import type { Metrics, NamedProject, WrappedReport, Card, Scope } from './types.js';
-import { pickArchetype } from './archetypes.js';
+import { article, pickArchetype } from './archetypes.js';
 import { WORK_NAME } from '../types.js';
 
 const AGENT_NAME = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini CLI' } as const;
@@ -66,7 +66,7 @@ export function buildReport(raw: Metrics, o: { scope?: Scope; revealWork?: Reado
   const arch = pickArchetype(m);
   // hourly: minutes per hour of day over the whole year; the card draws its clock signature from it.
   const hourly = Array.from({ length: 24 }, (_, h) => m.clock.reduce((a, row) => a + (row?.[h] ?? 0), 0));
-  add({ id: 'archetype', act: 'close', coverage, data: { ...arch, hourly, nightShare: m.nightShare }, narration: arch ? `You are a ${arch.name}.` : '' }, !!arch);
+  add({ id: 'archetype', act: 'close', coverage, data: { ...arch, hourly, nightShare: m.nightShare }, narration: arch ? `You are ${article(arch.name)} ${arch.name}.` : '' }, !!arch);
   add({ id: 'share', act: 'close', data: { hours: m.hours, linesAdded: m.linesAdded, tokens: m.tokens, streak: m.streak?.days ?? 0,
     commits: m.commits, activeDays: m.activeDays,
     topAgent: agents[0]?.[0] ?? null, archetype: arch?.name ?? null },

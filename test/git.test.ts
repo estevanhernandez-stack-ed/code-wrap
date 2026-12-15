@@ -151,3 +151,48 @@ it('filter=lfs paths are not counted; IMPORT_CAP boundary', async () => {
   expect(c.map((x) => x.added)).toEqual([4, 5000, 5001]);
   expect(c.map((x) => x.excludedAsImport)).toEqual([false, false, true]);
 });
+
+// A repo you share: what teammates released and merged is theirs.
+it('a teammate\'s tags and merges are not yours; your own are, whoever pressed merge', async () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-git-'));
+  const mate = 'mate@example.com';
+  const repo = makeRepo(join(t, 'r'), [
+    { at: '2026-03-01T10:00:00Z', email: mate, files: { 'a.ts': lines(2) }, tag: 'v1.0.0' },
+    { at: '2026-03-02T10:00:00Z', email: 'me@example.com', files: { 'b.ts': lines(2) }, tag: 'v1.1.0' },
+  ]);
+  const { writeFileSync } = await import('node:fs');
+  const branch = async (name: string, author: string, merger: string, day: string) => {
+    await g(repo, ['checkout', '-q', '-b', name]);
+    writeFileSync(join(repo, `${name}.ts`), lines(1));
+    await g(repo, ['add', '-A']);
+    await g(repo, ['commit', '-q', '-m', name], ENV(`2026-03-${day}T10:00:00Z`, author));
+    await g(repo, ['checkout', '-q', 'main']);
+    await g(repo, ['merge', '--no-ff', '-q', '-m', `Merge pull request #${day} from x/${name}`, name], ENV(`2026-03-${day}T11:00:00Z`, merger));
+  };
+  await branch('theirs', mate, mate, '10');                 // not mine
+  await branch('mine', 'me@example.com', mate, '11');       // my branch, merged for me
+  await branch('reviewed', mate, 'me@example.com', '12');   // I merged it
+  const { ev } = await run([repo]);
+  expect(ev.filter((e) => e.kind === 'pr')).toHaveLength(2);
+  expect(ev.filter((e) => e.kind === 'tag').map((e) => (e as Extract<Event, { kind: 'tag' }>).name)).toEqual(['v1.1.0']);
+});
+
+it('a lightweight tag, or one a release bot made, belongs to the author of the tagged commit', async () => {
+  const t = mkdtempSync(join(tmpdir(), 'cw-git-'));
+  const repo = makeRepo(join(t, 'r'), [{ at: '2026-03-01T10:00:00Z', email: 'mate@example.com', files: { 'a.ts': lines(2) } }]);
+  const bot = ENV('2026-03-05T10:00:00Z', '41898282+github-actions[bot]@users.noreply.github.com');
+  await g(repo, ['tag', 'theirs-light']);
+  await g(repo, ['tag', '-a', 'theirs-bot', '-m', 'r'], bot);
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(join(repo, 'b.ts'), lines(3));
+  await g(repo, ['add', '-A']);
+  await g(repo, ['commit', '-q', '-m', 'mine'], ENV('2026-03-04T10:00:00Z'));
+  await g(repo, ['tag', 'mine-light']);
+  await g(repo, ['tag', '-a', 'mine-bot', '-m', 'r'], bot);
+  await g(repo, ['tag', '-a', 'mate-on-my-commit', '-m', 'r'], ENV('2026-03-06T10:00:00Z', 'mate@example.com'));
+  // Release automation that writes the version commit itself: the person whose work it released owns the tag.
+  await g(repo, ['commit', '--allow-empty', '-q', '-m', 'chore: release 2.0'], bot);
+  await g(repo, ['tag', 'mine-bot-commit']);
+  const { ev } = await run([repo]);
+  expect(ev.filter((e) => e.kind === 'tag').map((e) => (e as Extract<Event, { kind: 'tag' }>).name).sort()).toEqual(['mine-bot', 'mine-bot-commit', 'mine-light']);
+});

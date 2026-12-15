@@ -70,3 +70,12 @@ it('an empty or unparseable generatedAt counts as not after the year', () => {
     expect(m.through).toBe('2026-03-09');
   }
 });
+
+it('one release seen under two project ids counts once; the same name at another time is another release', () => {
+  const tag = (name: string, at: string, project: typeof A): Event => ({ kind: 'tag', name, at, project });
+  const m = computeMetrics({ ...f, events: [...events.filter((e) => e.kind !== 'tag'),
+    tag('v1', '2026-03-09T13:00:00.000Z', A), tag('v1', '2026-03-09T13:00:00.000Z', B),   // two clones, two ids, one tag
+    tag('v1', '2026-03-10T13:00:00.000Z', B)] }, 'UTC');
+  expect(m.tags).toBe(2);
+  expect(m.tagsPerActiveMonth).toBe(2);
+});

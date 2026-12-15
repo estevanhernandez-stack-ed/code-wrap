@@ -1,6 +1,7 @@
 // Card renderers. Structure and text only: the look (dark or light) comes from style.css and the
 // theme on <html data-theme>. A card is a pure function of its data, so export can re-render it.
 import type { Card, WrappedReport } from '../src/crunch/types.js';
+import { article } from '../src/crunch/archetypes.js';
 
 export type NameMap = (name: string) => string;
 export interface CardPos { index: number; total: number }
@@ -268,7 +269,7 @@ const BODY: Record<Card['id'], Body> = {
     const night = f?.night === true;
     const words = String(d.name).split(' ');
     const name = words.map((w, i) => `<span class="w${i === words.length - 1 ? ' kw' : ''}">${esc(w)}${i === words.length - 1 ? '.' : ''}</span>`).join(' ');
-    return `<p class="kicker"><span>You are a</span></p>
+    return `<p class="kicker"><span>You are ${article(String(d.name))}</span></p>
       <h1 class="arch">${name}</h1>
       <div class="dial only-dark">${dial(hourly, night ? (h) => h >= 21 || h < 4 : f ? (h) => h === peak : () => false)}
         ${f ? `<div class="center"><div class="center-big" style="--fs:${fit(f.fig, 176, 430)}px">${f.fig.replace(' ', '&nbsp;')}</div><div class="center-label">${f.after}</div></div>` : ''}</div>

@@ -193,7 +193,7 @@ function embedIcons(r: WrappedReport, unmasked: Set<string>, workIds: Set<string
   return out;
 }
 
-function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: string; standIns: number; icons: number; year: number } {
+function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: string; standIns: number; icons: number; year: number; realNames: boolean } {
   const files = loadEventsFiles(typeof inputs === 'string' ? [inputs] : inputs);
   if (!files.length) throw new Error('no events files found');
   const f = files.length === 1 ? { ...files[0], events: files[0].events.filter((e) => !('project' in e) || !(files[0].excluded ?? []).includes(e.project.id)) } : mergeEvents(files);
@@ -244,9 +244,11 @@ function crunchCore(inputs: string | string[], o: CrunchOpts = {}): { path: stri
   if (o.decisionsPath && scope !== 'work') r.decisionTitles = readDecisionTitles(o.decisionsPath, f.year, tz, o.cfg ?? loadConfig());
   const path = o.out ?? reportName(f.year, scope);
   writeFileSync(path, JSON.stringify(r, null, 2));
-  return { path, standIns: standIn.size, icons: Object.keys(r.projectIcons).length, year: f.year };
+  return { path, standIns: standIn.size, icons: Object.keys(r.projectIcons).length, year: f.year,
+    realNames: r.names.some((n) => !standInNames.has(n)) };
 }
 
+const REAL_NAMES = 'It holds real project names. Share the exported cards, not this file.';
 export function crunchFile(inputs: string | string[], o: CrunchOpts = {}): string {
   return crunchCore(inputs, o).path;
 }
@@ -265,8 +267,9 @@ commands.crunch = async (rest, v, print) => {
     // Hidden flag, not in --help: every archetype's score for this year, to tune thresholds against a real year.
     onMetrics: v['debug-archetypes'] === true ? (m) => { for (const [name, score] of ARCHETYPES.map((a) => [a.name, a.score(m)] as const)) print(`${name.padEnd(24)} ${score.toFixed(3)}`); } : undefined }); }
   catch (e) { if (e instanceof WallError) { print(e.message); return 2; } throw e; }
-  const { path, standIns, icons, year } = done;
+  const { path, standIns, icons, year, realNames } = done;
   print(`Wrote ${path}`);
+  if (realNames) print(REAL_NAMES);
   if (icons) print(`${icons} ${icons === 1 ? 'icon' : 'icons'} found`);
   if (standIns) print(`${standIns} ${standIns === 1 ? 'project shows' : 'projects show'} a stand-in name. Pass --names <file> from the machine that saw them to show real names.`);
   earlyYearHint(v, year, print);
@@ -361,15 +364,17 @@ commands.run = async (_rest, v, print) => {
   const ev = join(dir, `events-${f.host}-${o.year}.json`);
   writeFileSync(ev, JSON.stringify(f));
   for (const s of f.sources) print(`  ${s.name}: ${s.status}${s.earliest ? `, since ${s.earliest.slice(0, 10)}` : ''}`);
-  let report: string;
+  let done: ReturnType<typeof crunchCore>;
   try {
-    report = crunchFile([ev, ...list(v.with)], { out: join(dir, reportName(o.year, scope)), scope,
+    done = crunchCore([ev, ...list(v.with)], { out: join(dir, reportName(o.year, scope)), scope,
       tz: typeof v.tz === 'string' ? v.tz : o.tz, namesPaths: [namesPath(), ...list(v.names)],
       workNamesPaths: [workNamesPath(), ...list(v['work-names'])],
       decisionsPath: o.decisionsFile, cfg: o.cfg, iconsPath: o.iconsPath, reachPath: typeof v.reach === 'string' ? v.reach : undefined });
   } catch (e) { if (e instanceof WallError) { print(e.message); return 2; } throw e; }
   earlyYearHint(v, o.year, print);
-  return openReport(report, v, print);
+  print(`Wrote ${done.path}`);
+  if (done.realNames) print(REAL_NAMES);
+  return openReport(done.path, v, print);
 };
 
 export async function main(argv: string[], print: Print = console.log): Promise<number> {

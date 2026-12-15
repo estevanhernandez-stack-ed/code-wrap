@@ -1,5 +1,6 @@
 import type { AgentId, Event, EventsFile } from '../types.js';
 import type { Metrics, NamedProject } from './types.js';
+import { maskTagName } from '../pseudonym.js';
 import { segments, union, totalMs, minutesBy, localParts, type Segment } from './time.js';
 
 const round1 = (h: number) => Math.round(h * 10) / 10;
@@ -150,7 +151,8 @@ export function computeMetrics(f: EventsFile, tz: string): Metrics {
 
   const activeMonths = new Set([...days].map((d) => d.slice(0, 7))).size || 1;
   const decisionCount = ev.filter((e) => e.kind === 'decision').length;
-  const tagCount = ev.filter((e) => e.kind === 'tag').length;
+  // One release in two clones can reach here under two project ids. Same name, same second: one release.
+  const tagCount = new Set(ev.flatMap((e) => e.kind === 'tag' ? [`${maskTagName(e.name)}@${Date.parse(e.at)}`] : [])).size;
   return {
     year: f.year, through, tz,
     hours: round1(totalMs(all) / 3_600_000), activeDays: days.size,

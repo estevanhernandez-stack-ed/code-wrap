@@ -23,7 +23,7 @@ It finds Claude Code, Codex, Antigravity, Gemini CLI and git on its own. No acco
 
 - The page runs on `127.0.0.1` only. No upload, no telemetry, no account.
 - Every reader only reads. Your logs and repos are never changed.
-- Project names are masked in the files Code-Wrap writes, and hidden on exports until you tick them.
+- Project names are hidden on exports until you tick them. Share the exported cards, not the files behind them: your report (`wrapped-<year>.json`) and everything in `~/.code-wrap` hold real names. Only the events file is masked.
 - If you use the same machine for an employer, you can wall that work off completely. See [Employer work](#employer-work).
 - Two optional extras touch the network, and only when you set them up: the [narrated video](#narrated-video-and-what-leaves-the-machine) and [reach](#reach-store-installs-and-search-traffic).
 
@@ -68,7 +68,7 @@ Everything below is for going further: more machines, employer work, store and s
 | Codex | `~/.codex/sessions` (or `$CODEX_HOME`) | Turns and tokens |
 | Gemini CLI | `~/.gemini/tmp/*/chats` | Turns and tokens |
 | Antigravity | `~/.gemini/antigravity-cli` | Needs a Node with `node:sqlite` to map conversations to projects; without it the rest still works |
-| Git | Repos found under `roots` in config and `--root <dir>` (searched 3 levels deep), plus the folders your agents worked in | Commits by your emails, merge commits that name a PR, tags. Lockfiles, generated files and commits over 5,000 counted lines are left out of line counts |
+| Git | Repos found under `roots` in config and `--root <dir>` (searched 3 levels deep), plus the folders your agents worked in | Commits by your emails, PR merges you made or that brought in your commits, and tags you made. A tag nobody signed, or that a release bot made, counts when the tagged commit is yours. Lockfiles, generated files and commits over 5,000 counted lines are left out of line counts |
 | Sanduhr vault | `%LOCALAPPDATA%\Sanduhr\vault` on Windows, `~/Library/Application Support/Sanduhr/vault` on macOS | Optional. Daily token usage that reaches back past what the agents kept |
 | Decisions export | `--decisions <file>` or `decisionsFile` in config | Optional. A JSON array of `{ createdAt, decision, projectName }`. Only the count and dates travel; titles stay on the report machine |
 
@@ -105,7 +105,7 @@ Your git email defaults to `git config --global user.email`. Set `emails` in con
 }
 ```
 
-Paths in `roots`, `configDirs`, `decisionsFile`, `tags.folders` and `homes` may be full paths or start with `~/`, which means your home folder. A relative path is read from the folder that holds `config.json`, not from where you run the command, and `sources` prints a warning naming it. A key in `tags.repos` is a repo name, or a path when it has a slash in it (same rules). `code-wrap sources` prints what it found and where to edit.
+Paths in `roots`, `configDirs`, `decisionsFile`, `tags.folders` and `homes` may be full paths or start with `~/`, which means your home folder. A relative path is read from the folder that holds `config.json`, not from where you run the command, and `sources` prints a warning naming it. A key in `tags.repos` is a repo name, or a path when it has a slash in it (same rules). A tag is `personal`, `work` or `excluded`; any other value stops the run with a message naming the entry. `code-wrap sources` prints what it found and where to edit.
 
 ## Employer work
 
@@ -141,7 +141,7 @@ Split reports write `wrapped-<year>-personal.json` and `wrapped-<year>-work.json
 ## Names are masked
 
 - Personal project names travel in events files as stand-ins ("Project Amber Falcon").
-- Real names stay on the machine that saw them, in `~/.code-wrap/names.json`, and come back at crunch on that machine.
+- Real names stay on the machine that saw them, in `~/.code-wrap/names.json`, and come back at crunch on that machine. The report crunch writes, `wrapped-<year>.json`, holds them, and crunch says so. `~/.code-wrap/icons.json` holds the paths of your repos.
 - To show another machine's real names, carry its `names.json` and pass `--names <file>` to `crunch` (repeatable).
 - `collect --keep-names` (or `"maskNames": false`) turns masking off, for personal projects only.
 - Work projects read "a work project" in combined and personal reports, always.

@@ -17,11 +17,19 @@ export interface Config {
 }
 
 const isTag = (v: unknown): v is Tag => v === 'personal' || v === 'work' || v === 'excluded';
-/** Keeps the entries with a valid tag; anything that is not an object of tags yields undefined. */
-function parseHomes(raw: unknown): Record<string, Tag> | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+/** Case and stray spaces are forgiven: "Work" means work. */
+const tidy = (v: unknown) => typeof v === 'string' ? v.trim().toLowerCase() : v;
+/** A map of tags from the config. An unknown value stops the run: read as "no tag", it would leave an employer's
+ *  project personal, with its real name on the cards. */
+function parseTags(raw: unknown, where: string, path: string): Record<string, Tag> | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new ConfigError(`${path}: ${where} must be an object, like { "client-site": "work" }.`);
   const out: Record<string, Tag> = {};
-  for (const [k, v] of Object.entries(raw)) if (isTag(v)) out[k] = v;
+  for (const [k, v] of Object.entries(raw)) {
+    const t = tidy(v);
+    if (!isTag(t)) throw new ConfigError(`${path}: ${where} has ${JSON.stringify(v)} for "${k}". Use "personal", "work" or "excluded".`);
+    out[k] = t;
+  }
   return out;
 }
 
@@ -36,7 +44,7 @@ export function dataHome(): string {
 }
 export const configPath = () => join(dataHome(), 'config.json');
 
-/** A config file that exists but cannot be parsed. The message names the user's own config path, for their terminal. */
+/** A config file that exists but cannot be parsed, or holds a tag that is not one. The message names the user's own config path, for their terminal. */
 export class ConfigError extends Error {}
 
 /** A repo key with a separator or a drive is a path; anything else is a repo or project name. */
@@ -74,15 +82,19 @@ export function loadConfig(path = configPath()): Config {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ConfigError(`Could not read ${path}: not a JSON object`);
   const relative: string[] = [];
   const x = expander(dirname(resolve(path)), relative);
-  const homes = parseHomes(raw.homes);
+  const homes = parseTags(raw.homes, 'homes', path);
+  const defaultTag = tidy(raw.defaultTag ?? undefined);
+  if (defaultTag !== undefined && defaultTag !== 'personal' && defaultTag !== 'work')
+    throw new ConfigError(`${path}: defaultTag is ${JSON.stringify(raw.defaultTag)}. Use "personal" or "work".`);
   const out: Config = {
     roots: (raw.roots ?? []).map((p) => resolve(x(p))),
     configDirs: (raw.configDirs ?? []).map((p) => resolve(x(p))),
     emails: (raw.emails ?? []).map((e) => e.toLowerCase()),
-    tags: { folders: rekey(raw.tags?.folders ?? {}, x), repos: rekey(raw.tags?.repos ?? {}, x, isPathKey) },
+    tags: { folders: rekey(parseTags(raw.tags?.folders, 'tags.folders', path) ?? {}, x),
+      repos: rekey(parseTags(raw.tags?.repos, 'tags.repos', path) ?? {}, x, isPathKey) },
     decisionsFile: raw.decisionsFile === undefined ? undefined : x(raw.decisionsFile),
     maskNames: raw.maskNames === false ? false : undefined,
-    defaultTag: raw.defaultTag === 'work' || raw.defaultTag === 'personal' ? raw.defaultTag : undefined,
+    defaultTag,
     homes: homes && rekey(homes, x),
     keepWorkNames: raw.keepWorkNames === true ? true : undefined,
   };

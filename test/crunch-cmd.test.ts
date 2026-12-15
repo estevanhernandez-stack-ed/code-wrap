@@ -107,3 +107,15 @@ it('--debug-archetypes prints every archetype score, writes the report, and stay
   await main(['--help'], (s) => help.push(s));
   expect(help.join(' ')).not.toContain('debug-archetypes');
 });
+
+it('crunch says when the report it wrote holds real project names, and stays quiet when it does not', async () => {
+  const d = mk();
+  vi.stubEnv('HOME', d); vi.stubEnv('USERPROFILE', d);
+  const ev = join(d, 'events.json'), map = join(d, 'n.json');
+  writeFileSync(ev, JSON.stringify(file(turns({ id: 'pp', name: pseudonym('pp'), tag: 'personal' }))));
+  writeFileSync(map, JSON.stringify({ pp: 'real-name' }));
+  const say = async (...more: string[]) => { const out: string[] = [];
+    expect(await main(['crunch', ev, '--tz', 'UTC', '--out', join(d, 'o.json'), ...more], (s) => out.push(s))).toBe(0); return out.join('\n'); };
+  expect(await say('--names', map)).toContain('It holds real project names. Share the exported cards, not this file.');
+  expect(await say()).not.toContain('real project names');
+});

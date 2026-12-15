@@ -59,6 +59,25 @@ function attrExcluded(repo: string, paths: string[]): Set<string> {
   return out;
 }
 
+/** Release automation signs tags and version commits itself; the person it works for is whoever wrote the code. */
+const isBot = (email: string) => /\[bot\]@|^(github-)?actions?@github\.com$/i.test(email);
+const bare = (email: string | undefined) => (email ?? '').replace(/^<|>$/g, '').toLowerCase();
+
+/** Answers "is this commit the user's?" for merges and tagged commits. A merge is theirs when they made it or when the
+ *  branch it brought in holds a commit of theirs: GitHub's merge button often signs with a noreply address. */
+function ownership(repo: string, mine: Set<string>) {
+  const authors = (args: string[]): string[] => {
+    try { return git(repo, ['log', '--format=%ae', ...args]).split('\n').filter(Boolean).map(bare); }
+    catch { return []; }   // a shallow clone may not hold the parents
+  };
+  return (sha: string, author: string, parents: string[]): boolean => {
+    if (mine.has(author)) return true;
+    if (parents.length > 1) return authors(['--no-merges', `${parents[0]}..${parents[1]}`, '--']).some((e) => mine.has(e));
+    // A bot's version commit: the latest person's commit under it decides.
+    return isBot(author) && mine.has(authors(['--no-merges', '-n', '50', sha, '--']).find((e) => !isBot(e)) ?? '');
+  };
+}
+
 export async function* readGit(repos: string[], emails: string[], year: number, tz: string, projects: ProjectResolver,
   statuses: SourceStatus[]): AsyncGenerator<Event> {
   const status: SourceStatus = { name: 'git', status: repos.length ? 'read' : 'not-found', events: 0, badLines: 0 };
@@ -104,22 +123,31 @@ export async function* readGit(repos: string[], emails: string[], year: number, 
       yield emit({ kind: 'commit', sha: c.sha, at: c.at, project, added, deleted, excludedAsImport: added > IMPORT_CAP, files: c.files.length });
       if (/\(#\d+\)\s*$/.test(c.subject)) yield emit({ kind: 'pr', sha: c.sha, at: c.at, project });
     }
+    const isMine = ownership(repo, mine);
     try {
-      const merges = git(repo, ['log', '--all', '--merges', `--since=${since}`, '--format=%H%x1f%aI%x1f%s']);
+      const merges = git(repo, ['log', '--all', '--merges', `--since=${since}`, '--format=%H%x1f%aI%x1f%ae%x1f%P%x1f%s']);
       for (const l of merges.split('\n').filter(Boolean)) {
-        const [sha, atRaw, ...subj] = l.split('\x1f');
+        const [sha, atRaw, email, parents, ...subj] = l.split('\x1f');
         const iso = isoOf(atRaw);
-        if (iso && subj.join('\x1f').startsWith('Merge pull request #') && inYear(iso, year, tz) && !seen.has(sha)) {
+        if (iso && subj.join('\x1f').startsWith('Merge pull request #') && inYear(iso, year, tz) && !seen.has(sha)
+          && isMine(sha, bare(email), parents.split(' '))) {
           seen.add(sha);
           yield emit({ kind: 'pr', sha, at: iso, project });
         }
       }
-      const tags = git(repo, ['for-each-ref', 'refs/tags', '--format=%(refname:short)%1f%(creatordate:iso-strict)%1f%(objectname)']);
+      // The starred fields are the commit under an annotated tag; a lightweight tag is the commit itself.
+      const tags = git(repo, ['for-each-ref', 'refs/tags', '--format=' + ['refname:short', 'creatordate:iso-strict', 'objectname', 'taggeremail',
+        'authoremail', 'parent', '*objectname', '*authoremail', '*parent'].map((k) => `%(${k})`).join('%1f')]);
       for (const l of tags.split('\n').filter(Boolean)) {
-        const [name, atRaw, obj] = l.split('\x1f');
+        const [name, atRaw, obj, taggerRaw, author, parents, under, underAuthor, underParents] = l.split('\x1f');
+        const tagger = bare(taggerRaw);
         const iso = isoOf(atRaw);
         const tk = `${obj}:${name}`;
-        if (iso && inYear(iso, year, tz) && !seenTags.has(tk)) {
+        if (!iso || !inYear(iso, year, tz) || seenTags.has(tk)) continue;
+        // A person who signed a tag owns it. An unsigned tag, or a bot's, belongs to whoever owns the commit.
+        const own = tagger && !isBot(tagger) ? mine.has(tagger)
+          : under ? isMine(under, bare(underAuthor), underParents.split(' ')) : isMine(obj, bare(author), parents.split(' '));
+        if (own) {
           seenTags.add(tk);
           yield emit({ kind: 'tag', name, at: iso, project });
         }

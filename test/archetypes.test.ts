@@ -65,6 +65,47 @@ it('Agent Juggler counts only agents with hours', () => {
 });
 
 it('the 0.35 boundary: a best score of exactly 0.35 wins, just under gets nothing', () => {
-  expect(pickArchetype({ ...base(), nightShare: 0.175 })?.name).toBe('Night Shift Architect');
-  expect(pickArchetype({ ...base(), nightShare: 0.17 })).toBeNull();
+  expect(pickArchetype({ ...base(), tagsPerActiveMonth: 1.4 })?.name).toBe('Release Machine');
+  expect(pickArchetype({ ...base(), tagsPerActiveMonth: 1.39 })).toBeNull();
+});
+
+const score = (name: string, m: Metrics) => ARCHETYPES.find((a) => a.name === name)!.score(m);
+
+it('a person with no habit is not a Weekend Warrior or a Night Shift Architect', () => {
+  // Work spread evenly over the clock and the week puts 2/7 of it on weekends and 7/24 of it between 9 PM and 4 AM.
+  const even = { ...base(), weekendShare: 2 / 7, nightShare: 7 / 24 };
+  expect(score('Weekend Warrior', even)).toBe(0);
+  expect(score('Night Shift Architect', even)).toBe(0);
+  expect(pickArchetype(even)).toBeNull();
+  // A real habit still wins, and an even calendar no longer buries a long streak.
+  expect(pickArchetype({ ...base(), weekendShare: 0.45 })?.name).toBe('Weekend Warrior');
+  expect(pickArchetype({ ...base(), nightShare: 0.45 })?.name).toBe('Night Shift Architect');
+  expect(pickArchetype({ ...even, streak: { days: 100, start: '', end: '' }, activeDays: 250 })?.name).toBe('Streak Keeper');
+});
+
+it('a tie at the cap goes to whoever is further past it, not to the earlier name in the list', () => {
+  const projects = (n: number) => Array.from({ length: n }, (_, i) => ({ project: { id: `p${i}`, name: `p${i}`, tag: 'personal' as const }, hours: 20 }));
+  const a = { ...base(), tagsPerActiveMonth: 4.4, projects: projects(30) };    // 1.1 times the cap against 2.5 times
+  const b = { ...base(), tagsPerActiveMonth: 80, projects: projects(28) };     // 20 times against 2.3 times
+  for (const m of [a, b]) { expect(score('Release Machine', m)).toBe(1); expect(score('Polymath', m)).toBe(1); }
+  expect(pickArchetype(a)?.name).toBe('Polymath');
+  expect(pickArchetype(b)?.name).toBe('Release Machine');
+});
+
+it('Steady Hand measures from the first logged week, so late logs do not count as idle months', () => {
+  const late = { ...base(), weeklyHours: [...Array(26).fill(0), ...Array(24).fill(10)] };
+  expect(score('Steady Hand', late)).toBe(1);
+  expect(pickArchetype(late)?.reason).toBe('The same pace, week after week');
+  expect(score('Steady Hand', { ...base(), weeklyHours: [...Array(40).fill(0), ...Array(10).fill(10)] })).toBe(0);   // too few weeks to call
+});
+
+it('Agent Juggler never says nobody is in charge when somebody is, and skips agents barely used', () => {
+  const r = (agentHours: Metrics['agentHours']) => ARCHETYPES.find((a) => a.name === 'Agent Juggler')!.reason({ ...base(), agentHours });
+  expect(r({ claude: 50, codex: 50 })).toBe('2 agents, none of them in charge');
+  expect(r({ claude: 84, codex: 16 })).toBe('2 agents in real rotation');
+  expect(r({ claude: 80, codex: 20, gemini: 1, antigravity: 1 })).toBe('2 agents in real rotation');
+});
+
+it('Polymath promises no number it has not checked', () => {
+  expect(ARCHETYPES.find((a) => a.name === 'Polymath')!.tagline).not.toMatch(/dozen/i);
 });

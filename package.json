@@ -1,6 +1,6 @@
 {
   "name": "@626labs/code-wrap",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Your year in code, Wrapped style: agent logs and git history as shareable story cards. Runs on your machine; nothing is uploaded.",
   "keywords": [
     "wrapped",
